@@ -37,8 +37,8 @@ def _clean_with_joins(parts: list[tuple[str, bool]]) -> list[tuple[str, bool]]:
     return [(part.strip(), joined) for part, joined in parts if len(part.strip()) >= MIN_SEGMENT_CHARS]
 
 
-def _pack_sentences(text: str, limit: int) -> list[tuple[str, bool]]:
-    bits = [b.strip() for b in _SENTENCE.split(text) if b.strip()]
+def _pack_sentences(text: str, limit: int, *, preserve_spacing: bool) -> list[tuple[str, bool]]:
+    bits = [b if preserve_spacing else b.strip() for b in _SENTENCE.split(text) if b.strip()]
     if not bits:
         return _chunk_chars(text, limit)
     chunks: list[str] = []
@@ -73,6 +73,8 @@ def split_paragraphs_with_joins(
     text: str,
     lang: str,
     natural_paragraphs: tuple[str, ...] | None = None,
+    *,
+    preserve_spacing: bool = False,
 ) -> list[tuple[str, bool]]:
     limit = _limit(lang)
     if natural_paragraphs:
@@ -88,7 +90,7 @@ def split_paragraphs_with_joins(
     expanded: list[tuple[str, bool]] = []
     for p in parts:
         if len(p) > limit:
-            packed = _pack_sentences(p, limit)
+            packed = _pack_sentences(p, limit, preserve_spacing=preserve_spacing)
             expanded.extend(packed if packed else _chunk_chars(p, limit))
         else:
             expanded.append((p, False))

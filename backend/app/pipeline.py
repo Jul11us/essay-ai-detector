@@ -62,7 +62,9 @@ def run_detect(
     threshold = ZH_MAX_CHARS if lang == "zh" else EN_MAX_WORDS
     long_document = {"length": document_length, "threshold": threshold} if document_length > threshold else None
     check_language(scored_text, lang)
-    sections = split_paragraphs_with_joins(scored_text, lang, scored_natural)
+    sections = split_paragraphs_with_joins(
+        scored_text, lang, scored_natural, preserve_spacing=long_document is not None,
+    )
     if long_document is not None and len(sections) > LONG_DOCUMENT_MAX_SEGMENTS:
         raise DetectError("too_long")
     parts = [part for part, _ in sections]

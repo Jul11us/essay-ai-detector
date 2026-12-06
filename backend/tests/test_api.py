@@ -8,6 +8,7 @@ import pytest
 from app.length import LONG_DOCUMENT_MAX_CHARS, LONG_DOCUMENT_MAX_SEGMENTS, count_chars
 from app.main import app, hub
 from app.paragraphs import SEGMENT_CHARS
+from app.sentences import split_sentences
 
 
 def setup_function():
@@ -47,6 +48,18 @@ def test_detect_long_document_aggregates_bounded_segments(monkeypatch, lang, fir
     assert [p["text"] for p in result["paragraphs"]] == seen
     assert [p["index"] for p in result["paragraphs"]] == list(range(len(seen)))
     assert "".join("".join(seen).split()) == "".join((first + last).split())
+
+
+def test_long_english_paragraph_preserves_sentence_boundaries(monkeypatch):
+    first = "The lake was quiet."
+    second = "We watched small ducks."
+    text = f"{first} {second} " * 1100
+    monkeypatch.setattr(hub, "score", lambda *_: 0.1)
+    r = TestClient(app).post("/api/detect", json={"lang": "en", "text": text})
+    assert r.status_code == 200
+    parts = r.json()["paragraphs"]
+    assert parts[0]["text"].startswith(f"{first} {second}")
+    assert split_sentences(parts[0]["text"])[:2] == [first, second]
 
 
 @pytest.mark.parametrize(("lang", "text", "length", "threshold"), [
