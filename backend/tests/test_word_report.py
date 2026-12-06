@@ -53,6 +53,20 @@ def test_bilingual_partial_failure_is_kept_in_merged_word():
     assert "英文部分" in text and "中文部分" in text and "中文正文过短" in text
 
 
+def test_paste_advisory_is_separate_from_the_model_verdict():
+    client = TestClient(app)
+    evidence = {"kind": "paste_reworded", "percent": 91, "clipboard": "private draft not in report"}
+    data = {"lang": "bi", "draft_process": evidence, "en": result(verdict="low", draft_process=evidence)}
+    response = client.post("/api/reports/word", json={"result": data})
+    assert response.status_code == 200
+    text = "\n".join(p.text for p in Document(BytesIO(response.content)).paragraphs)
+    assert text.count("写作过程提示：建议核对可能的改写") == 2
+    assert "91%" in text and "模型分数和分档不变" in text
+    assert "55.0% · 较低" in text and "private draft not in report" not in text
+    for bad in ({"kind": "unknown", "percent": 91}, {"kind": "paste_dominant", "percent": 101}):
+        assert client.post("/api/reports/word", json={"result": result(draft_process=bad)}).status_code == 400
+
+
 def test_report_rejects_bad_text_and_mismatched_language_without_server_error():
     client = TestClient(app)
     bad = result()

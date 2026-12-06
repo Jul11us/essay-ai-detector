@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { DraftProcessTracker, withDraftProcess } from "./draftProcess";
+import type { BilingualOk, DetectOk } from "./types";
+
+const block = ("The original report describes the layout of the park. The students drew maps and wrote short notes. ").repeat(6).trim();
+
+function paste(tracker: DraftProcessTracker, pasted: string, before = "", start = before.length, end = start) {
+  tracker.paste(before, start, end, pasted);
+  const after = before.slice(0, start) + pasted + before.slice(end);
+  tracker.change(before, after, "insertFromPaste");
+  return after;
+}
+
+describe("DraftProcessTracker", () => {
+  it("distinguishes dominant actual paste from a local wording replacement", () => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, block);
+    expect(tracker.assess(block)).toEqual({ kind: "paste_dominant", percent: 100 });
+    const revised = block.replace("original report", "earlier survey");
+    tracker.change(block, revised, "insertText");
+    expect(tracker.assess(revised)).toMatchObject({ kind: "paste_reworded" });
+  });
+
+  it("does not count paste that never changed the field, typed text, or pasted text that was overwritten", () => {
+    const tracker = new DraftProcessTracker();
+    tracker.paste("", 0, 0, block);
+    tracker.change("", block, "insertText");
+    expect(tracker.assess(block)).toBeUndefined();
+    paste(tracker, block, block, 0, block.length);
+    const replacement = "全新正文".repeat(120);
+    tracker.change(block, replacement, "insertText");
+    expect(tracker.assess(replacement)).toBeUndefined();
+  });
+
+  it("moves the paste range as typing before it changes, and rejects formatting-only rewords", () => {
+    const tracker = new DraftProcessTracker();
+    const before = "Heading\n";
+    tracker.change("", before, "insertText");
+    const pasted = paste(tracker, block, before);
+    const moved = "Revised " + pasted.replace("park.", "park!");
+    const prefixed = "Revised " + pasted;
+    tracker.change(pasted, prefixed, "insertText");
+    tracker.change(prefixed, moved, "insertText");
+    expect(tracker.assess(moved)?.kind).toBe("paste_dominant");
+    expect(tracker.assess(moved + " unrelated")).toBeUndefined();
+  });
+
+  it("does not flag a pasted snippet surrounded by more locally entered text", () => {
+    const tracker = new DraftProcessTracker();
+    const before = "My handwritten notes. ".repeat(60);
+    tracker.change("", before, "insertText");
+    expect(tracker.assess(paste(tracker, block, before))).toBeUndefined();
+  });
+});
+
+it("adds only advisory metadata to bilingual results, retaining the other section and its verdict", () => {
+  const en = { lang: "en", score: .1, verdict: "low" } as DetectOk;
+  const zh = { lang: "zh", score: .55, verdict: "uncertain" } as DetectOk;
+  const result = { lang: "bi", note: "", disclaimer: "", en, zh } satisfies BilingualOk;
+  const evidence = { kind: "paste_reworded", percent: 98 } as const;
+  expect(withDraftProcess(result, { en: evidence })).toEqual({ ...result, en: { ...en, draft_process: evidence } });
+  expect(result.en).not.toHaveProperty("draft_process");
+  expect(withDraftProcess(result, { text: evidence })).toEqual({ ...result, draft_process: evidence });
+});

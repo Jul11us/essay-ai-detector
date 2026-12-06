@@ -42,6 +42,35 @@ test("short high-score text leads with uncertainty and explains why", async ({ p
   await expect(page.locator(".verdict-reasons")).toContainText("1 个段落");
 });
 
+test("clipboard paste followed by local rewording adds only a process advisory", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await ready(page);
+  await pickLanguage(page, "英文");
+  const draft = (EN_PLAIN + " The neighbors had left their boats tied to the dock, and we noticed that one rope had frayed.") + "\n\n" +
+    "When the school term ended we went back to the lake. The park worker recognized us from the earlier trip and opened the gate. This time there was enough wind to fly the small paper kite my brother had made from a grocery bag.";
+  const revised = draft.replace("walked to the lake", "headed to the pond");
+  const editor = page.getByRole("textbox", { name: "粘贴正文" });
+  await page.evaluate((draft) => navigator.clipboard.writeText(draft), draft);
+  await editor.press("Control+v");
+  await expect(editor).toHaveValue(draft);
+  await editor.evaluate((node: HTMLTextAreaElement) => {
+    const start = node.value.indexOf("walked to the lake");
+    node.setSelectionRange(start, start + "walked to the lake".length);
+  });
+  await page.keyboard.insertText("headed to the pond");
+  await expect(editor).toHaveValue(revised);
+  await page.getByRole("button", { name: "开始检测" }).click();
+  await expect(page.getByRole("heading", { name: "写作过程提示：建议核对可能的改写" })).toBeVisible();
+  await expect(page.locator(".result-score strong")).toHaveText("较低");
+  const raw = await page.locator(".result-raw-score").textContent();
+  await editor.fill("");
+  await editor.fill(revised);
+  await page.getByRole("button", { name: "开始检测" }).click();
+  await expect(page.locator(".result-score strong")).toHaveText("较低");
+  await expect(page.locator(".result-raw-score")).toHaveText(raw!);
+  await expect(page.getByRole("heading", { name: /写作过程提示/ })).toHaveCount(0);
+});
+
 test("flagged paragraph is marked high and can be rechecked after editing", async ({ page }) => {
   await ready(page);
   await pickLanguage(page, "英文");

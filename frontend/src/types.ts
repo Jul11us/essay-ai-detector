@@ -14,6 +14,7 @@ export type VerdictAdjustment = {
 };
 export type SentenceReview = { state: "reviewed" | "pending" | "revise"; note: string; updated_at: string };
 export type DetectionScope = { source_name: string; source_sha256: string; total_blocks: number; selected_blocks: number; total_chars: number; selected_chars: number; excluded: { text: string; reason: string }[]; note: string };
+export type DraftProcess = { kind: "paste_dominant" | "paste_reworded"; percent: number };
 
 export type SentenceHit = {
   review?: SentenceReview;
@@ -53,6 +54,7 @@ export type ParagraphHit = {
 };
 
 export type DetectOk = {
+  draft_process?: DraftProcess;
   writing_process?: WritingProcess;
   version_history?: DocumentVersion[];
   detection_scope?: DetectionScope;
@@ -101,6 +103,7 @@ export type CalibrationInfo = {
 export type SectionErr = { error: string; message: string };
 
 export type BilingualOk = {
+  draft_process?: DraftProcess;
   writing_process?: WritingProcess;
   version_history?: DocumentVersion[];
   detection_scope?: DetectionScope;
