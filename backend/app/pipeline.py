@@ -9,7 +9,7 @@ from app.errors import DISCLAIMER, DetectError
 from app.explain import basis, reading, review_outlook
 from app.extract import ExtractedText, extract_from_bytes
 from app.language import check_language
-from app.length import LONG_DOCUMENT_MAX_SEGMENTS, SENTENCE_REVIEW_MAX_CHARS, check_length, count_chars
+from app.length import EN_MAX_WORDS, LONG_DOCUMENT_MAX_SEGMENTS, SENTENCE_REVIEW_MAX_CHARS, ZH_MAX_CHARS, check_length, count_chars
 from app.learner_verdict import guard_verdict
 from app.markers import find_markers
 from app.model_artifacts import MODEL_IDS
@@ -56,9 +56,11 @@ def run_detect(
     scored_text, scored_natural, ignored = prepare_scoring_text(
         extracted.text, extracted.natural_paragraphs
     )
-    long_document = check_length(
+    document_length = check_length(
         scored_text, lang, floor=length_floor, allow_long_document=calibration_scope == "document",
     )
+    threshold = ZH_MAX_CHARS if lang == "zh" else EN_MAX_WORDS
+    long_document = {"length": document_length, "threshold": threshold} if document_length > threshold else None
     check_language(scored_text, lang)
     sections = split_paragraphs_with_joins(scored_text, lang, scored_natural)
     if long_document is not None and len(sections) > LONG_DOCUMENT_MAX_SEGMENTS:
@@ -100,6 +102,7 @@ def run_detect(
         "mixed_variance": agg.mixed_variance,
         "char_count": agg.char_count,
         "word_count": agg.word_count,
+        "document_length": document_length,
         "model_id": model_id,
         "model_revision": model_revision,
         "calibration": calibration,

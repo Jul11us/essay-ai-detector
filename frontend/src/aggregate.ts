@@ -142,6 +142,12 @@ function reviewOutlook(result: {
   };
 }
 
+function paragraphLength(lang: DetectOk["lang"], paragraphs: ParagraphHit[]): number {
+  if (lang === "zh") return paragraphs.reduce((sum, p) => sum + p.char_count, 0);
+  const text = paragraphs.map((p) => (p.joins_previous ? "" : " ") + (p.text || p.excerpt)).join("");
+  return text.match(/[^\p{White_Space}\u001c-\u001f]+/gu)?.length ?? 0;
+}
+
 function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
   const total = paragraphs.reduce((sum, p) => sum + p.char_count, 0);
   let calibration: CalibrationInfo | undefined = doc.calibration;
@@ -151,11 +157,16 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
       note: "修改后文本长度超出校准样本范围；当前使用默认展示门槛。段落和句子着色尚未校准。" };
   }
   const stats = reaggregate(paragraphs, calibration?.applied ? calibration : undefined, doc.lang);
+  const before = paragraphLength(doc.lang, doc.paragraphs);
+  const after = doc.lang === "zh" ? stats.char_count : paragraphLength(doc.lang, paragraphs);
+  const documentLength = (doc.document_length ?? doc.long_document?.length ?? before) + after - before;
+  const threshold = doc.lang === "zh" ? 10000 : 8000;
+  const longDocument = documentLength > threshold ? { length: documentLength, threshold } : undefined;
   let adjustment: VerdictAdjustment | null = null;
   if (stats.verdict === "high") {
-    if (doc.long_document) {
+    if (longDocument) {
       adjustment = {
-        code: "long_document_high_guard", observed: doc.long_document.length, threshold: doc.long_document.threshold,
+        code: "long_document_high_guard", observed: longDocument.length, threshold: longDocument.threshold,
         original_verdict: "high", verdict: "uncertain",
         note: "本报告来自超出原长度范围的文档。长文档已分段评分，但整篇较高档尚未验证，保守标为不确定；原始分数和段落档位不变。",
       };
@@ -201,6 +212,8 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
   return {
     ...doc,
     ...stats,
+    document_length: documentLength,
+    long_document: longDocument,
     calibration,
     verdict_adjustment: adjustment,
     basis,

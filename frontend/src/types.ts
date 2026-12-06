@@ -65,6 +65,7 @@ export type DetectOk = {
   model_id: string;
   model_revision?: string | null;
   calibration?: CalibrationInfo;
+  document_length?: number;
   long_document?: { length: number; threshold: number };
   verdict_adjustment?: VerdictAdjustment | null;
   lang: ScoreLang;

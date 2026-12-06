@@ -31,6 +31,26 @@ function doc(paragraphs: DetectOk["paragraphs"]): DetectOk {
 }
 
 describe("replaceParagraph", () => {
+  it.each(["en", "zh"] as const)("rechecks the %s long-document boundary after an edit grows and then shrinks a document", (lang) => {
+    const threshold = lang === "en" ? 8000 : 10000;
+    const part = (index: number, count: number) => {
+      const text = lang === "en" ? "word ".repeat(count).trim() : "字".repeat(count);
+      return { index, text, excerpt: text.slice(0, 80), score: 0.99, verdict: "high" as const,
+        char_count: lang === "en" ? count * 4 : count,
+        sentences: [{ text, score: .99, verdict: "high" as const, highlight: null }] };
+    };
+    const paragraphs = Array.from({ length: 50 }, (_, i) => part(i, threshold / 50));
+    const current = { ...doc(paragraphs), lang };
+    const longer = replaceParagraph(current, 0, doc([part(0, threshold / 50 + 1)]));
+    expect(longer.verdict).toBe("uncertain");
+    expect(longer.long_document).toEqual({ length: threshold + 1, threshold });
+    expect(longer.verdict_adjustment?.code).toBe("long_document_high_guard");
+    const shorter = replaceParagraph(longer, 0, doc([paragraphs[0]]));
+    expect(shorter.verdict).toBe("high");
+    expect(shorter.long_document).toBeUndefined();
+    expect(shorter.verdict_adjustment).toBeNull();
+  });
+
   it.each(["en", "zh"] as const)("keeps a long %s report from becoming high after a paragraph retest", (lang) => {
     const part = { index: 0, text: "Body.", excerpt: "Body.", score: 0.95,
       verdict: "high", char_count: 600 } as const;
