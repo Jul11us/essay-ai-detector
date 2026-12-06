@@ -70,7 +70,7 @@ describe("replaceParagraph", () => {
       scoredText: "red fish.".repeat(133), charCount: 1064 },
     { lang: "zh", threshold: 10000, oldLength: 800, newLength: 803, scoredLength: 800,
       priorText: "甲".repeat(800),
-      draft: "甲".repeat(800) + "短结尾", scoredText: "甲".repeat(800), charCount: 800 },
+      draft: "乙".repeat(800) + "短结尾", scoredText: "乙".repeat(800), charCount: 800 },
   ] as const)("uses pre-segmentation lengths for $lang edits", ({
     lang, threshold, oldLength, newLength, scoredLength, priorText, draft, scoredText, charCount,
   }) => {
@@ -78,15 +78,19 @@ describe("replaceParagraph", () => {
       verdict: "high" as const, char_count: charCount, source_length: scoredLength,
       sentences: [{ text: scoredText, score: .99, verdict: "high" as const, highlight: null }] };
     const prior = { ...part, text: priorText, excerpt: priorText.slice(0, 80), source_length: oldLength };
-    const before = { ...doc([prior, { ...part, index: 1 }]), lang, document_length: threshold };
+    const before = { ...doc([prior, { ...part, index: 1 }]), lang, document_length: threshold - 1 };
     const piece = { ...doc([part]), lang, document_length: newLength };
     const next = replaceParagraph(before, 0, piece, draft);
     expect(next.verdict).toBe("uncertain");
-    expect(next.long_document).toEqual({ length: threshold + newLength - oldLength, threshold });
+    expect(next.long_document).toEqual({ length: threshold - 1 + newLength - oldLength, threshold });
     expect(next.verdict_adjustment?.code).toBe("long_document_high_guard");
     const rescored = replaceParagraph(next, 0, piece, scoredText);
     expect(rescored.document_length).toBe(next.document_length);
-    expect(rescored.paragraphs[0].source_length).toBe(scoredLength);
+    expect(rescored.paragraphs[0].source_length).toBe(newLength);
+    const restored = replaceParagraph(rescored, 0, { ...doc([prior]), lang, document_length: oldLength }, priorText);
+    expect(restored.document_length).toBe(threshold - 1);
+    expect(restored.long_document).toBeUndefined();
+    expect(restored.verdict).toBe("high");
   });
 
   it.each([0.0001, 0.2])("preserves document paraphrase review after an unchanged paragraph retest (%s)", (score) => {

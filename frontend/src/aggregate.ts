@@ -229,20 +229,28 @@ export function replaceParagraph(doc: DetectOk, index: number, piece: DetectOk, 
   const prior = doc.paragraphs.find((p) => p.index === index);
   const replacement = draft?.trim() ?? piece.paragraphs.map((p) => p.text || p.excerpt).join("\n\n");
   const edited = replacement !== (prior?.text || prior?.excerpt);
-  const incoming = piece.paragraphs.map((p, i) => ({
-    ...p,
-    joins_previous: i === 0 ? prior?.joins_previous : p.joins_previous,
-    source_length: !edited && piece.paragraphs.length === 1 ? prior?.source_length : p.source_length,
-    sentences: p.sentences ?? null,
-  }));
+  const before = doc.document_length ?? doc.long_document?.length ?? paragraphLength(doc.lang, doc.paragraphs);
+  const removed = prior?.source_length ?? paragraphLength(doc.lang, prior ? [prior] : []);
+  const inserted = piece.document_length ?? paragraphLength(doc.lang, piece.paragraphs);
+  // Assign any unscored remainder to the last segment of the replacement.
+  let remaining = edited ? inserted : removed;
+  const incoming = piece.paragraphs.map((p, i) => {
+    const sourceLength = i === piece.paragraphs.length - 1
+      ? remaining
+      : Math.min(remaining, p.source_length ?? paragraphLength(doc.lang, [p]));
+    remaining -= sourceLength;
+    return {
+      ...p,
+      joins_previous: i === 0 ? prior?.joins_previous : p.joins_previous,
+      source_length: edited || piece.paragraphs.length > 1 ? sourceLength : prior?.source_length,
+      sentences: p.sentences ?? null,
+    };
+  });
   const paragraphs = [
     ...doc.paragraphs.filter((p) => p.index < index),
     ...incoming,
     ...doc.paragraphs.filter((p) => p.index > index),
   ].map((p, i) => ({ ...p, index: i }));
-  const before = doc.document_length ?? doc.long_document?.length ?? paragraphLength(doc.lang, doc.paragraphs);
-  const removed = prior?.source_length ?? paragraphLength(doc.lang, prior ? [prior] : []);
-  const inserted = piece.document_length ?? paragraphLength(doc.lang, incoming);
   const current = { ...doc };
   if (edited) {
     delete current.paraphrase_review;
