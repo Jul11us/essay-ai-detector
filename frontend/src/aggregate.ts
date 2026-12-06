@@ -145,6 +145,7 @@ function reviewOutlook(result: {
 function paragraphLength(lang: DetectOk["lang"], paragraphs: ParagraphHit[]): number {
   if (lang === "zh") return paragraphs.reduce((sum, p) => sum + p.char_count, 0);
   const text = paragraphs.map((p) => (p.joins_previous ? "" : " ") + (p.text || p.excerpt)).join("");
+  // eslint-disable-next-line no-control-regex -- Match Python's str.split whitespace.
   return text.match(/[^\p{White_Space}\u001c-\u001f]+/gu)?.length ?? 0;
 }
 
