@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
+from collections import OrderedDict
 from pathlib import Path
 
 from app.errors import DetectError
@@ -22,6 +25,7 @@ from app.scoring import (
 HF_MIRROR = "https://hf-mirror.com"
 
 LANG_NAMES = {"zh": "中文", "en": "英文"}
+_EN_SENTENCE_CACHE_SIZE = 128
 
 
 def project_root() -> Path:
@@ -59,6 +63,7 @@ class ModelHub:
         self.detail = "正在准备模型…"
         self.loaded = {"zh": False, "en": False}
         self._lock = threading.Lock()
+        self._en_sentence_scores: OrderedDict[bytes, tuple[float, ...]] = OrderedDict()
         self._models: dict = {}
         self._tokenizers: dict = {}
         self._heads: dict[str, str] = {}
@@ -195,6 +200,7 @@ class ModelHub:
         self._max_length["en"] = EN_INFER_TOKENS
         self._stride["en"] = EN_INFER_STRIDE
         self.revisions["en"] = model_revision(path, self._runtimes["en"])
+        self._en_sentence_scores = OrderedDict()
 
     def _download_zh(self) -> str:
         repo_id = MODEL_IDS["zh"]
@@ -309,6 +315,28 @@ class ModelHub:
         if lang not in self._models:
             return [self.score(t, lang) for t in texts]
         self.assert_ready(lang)
+        if lang != "en" or not texts:
+            return self._forward_many(texts, lang)
+
+        # 整批复用，保持原来的排序、padding 和数值；缓存不保留正文。
+        encoded = json.dumps(texts, ensure_ascii=False).encode("utf-8", "surrogatepass")
+        key = hashlib.sha256(encoded).digest()
+        with self._lock:
+            cache = self._en_sentence_scores
+            cached = cache.get(key)
+            if cached is not None:
+                cache.move_to_end(key)
+                return list(cached)
+
+        scores = self._forward_many(texts, lang)
+        with self._lock:
+            cache[key] = tuple(scores)
+            cache.move_to_end(key)
+            if len(cache) > _EN_SENTENCE_CACHE_SIZE:
+                cache.popitem(last=False)
+        return scores
+
+    def _forward_many(self, texts: list[str], lang: str) -> list[float]:
         return score_short_texts(
             texts,
             self._tokenizers[lang],

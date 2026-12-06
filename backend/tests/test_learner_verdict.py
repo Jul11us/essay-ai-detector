@@ -124,3 +124,41 @@ def test_api_exposes_adjustment_and_cached_sentences(monkeypatch):
     assert data["score"] == .9 and data["verdict"] == "uncertain"
     assert data["verdict_adjustment"]["observed"] == .1
     assert all(p["sentences"] for p in data["paragraphs"])
+
+
+def test_api_reuses_exact_sentence_batches_after_paragraph_edit(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import loader, main
+
+    hub = loader.ModelHub()
+    hub.loaded["en"] = True
+    hub._models["en"] = object()
+    monkeypatch.setattr(hub, "score", lambda *_: .9)
+    calls = []
+
+    def forward_many(queries, lang):
+        calls.append((queries, lang))
+        return [.1 + i / 100 for i in range(len(queries))]
+
+    monkeypatch.setattr(hub, "_forward_many", forward_many)
+    monkeypatch.setattr(main, "hub", hub)
+    client = TestClient(main.app)
+
+    def detect(text):
+        response = client.post("/api/detect", json={"lang": "en", "text": text})
+        assert response.status_code == 200
+        return response.json()
+
+    first = detect(TEXT)
+    assert len(calls) == 2
+    assert detect(TEXT) == first
+    assert len(calls) == 2
+
+    edited_text = TEXT.replace("Paragraph 1.", "Updated paragraph 1.")
+    edited = detect(edited_text)
+    assert len(calls) == 3
+    assert edited["paragraphs"][0] == first["paragraphs"][0]
+    assert edited["paragraphs"][1] != first["paragraphs"][1]
+    hub._en_sentence_scores.clear()
+    assert detect(edited_text) == edited
+    assert len(calls) == 5
