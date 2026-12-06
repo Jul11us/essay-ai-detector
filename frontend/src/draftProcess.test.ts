@@ -90,6 +90,22 @@ describe("DraftProcessTracker", () => {
     expect(tracker.assess(appended)?.percent).toBeLessThan(originalShare!);
   });
 
+  it("excludes an inline pasted citation without losing later typed rewording", () => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, block);
+    const start = block.indexOf("park.") + "park".length;
+    const cited = paste(tracker, " (Park Report, 2024)", block, start);
+    expect(tracker.assess(cited)).toEqual({ kind: "paste_dominant", percent: 97 });
+
+    const shortened = cited.replace("original ", "");
+    tracker.change(cited, shortened, "deleteContentBackward");
+    expect(tracker.assess(shortened)?.kind).toBe("paste_dominant");
+
+    const revised = shortened.replace("report", "survey");
+    tracker.change(shortened, revised, "insertText");
+    expect(tracker.assess(revised)?.kind).toBe("paste_reworded");
+  });
+
   it("uses the newer paste when it replaces the original pasted text", () => {
     const tracker = new DraftProcessTracker();
     paste(tracker, block);

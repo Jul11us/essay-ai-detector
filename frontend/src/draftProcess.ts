@@ -66,9 +66,22 @@ function measureChanges(before: string, after: string) {
   return { kept, added, removed };
 }
 
+type TextRange = { start: number; end: number };
+
+function moveRanges(ranges: TextRange[], start: number, oldEnd: number, delta: number) {
+  return ranges.flatMap((range) => {
+    if (range.end <= start) return [range];
+    if (range.start >= oldEnd) return [{ start: range.start + delta, end: range.end + delta }];
+    const remaining: TextRange[] = [];
+    if (range.start < start) remaining.push({ start: range.start, end: start });
+    if (range.end > oldEnd) remaining.push({ start: oldEnd + delta, end: range.end + delta });
+    return remaining;
+  });
+}
+
 export class DraftProcessTracker {
   private pending?: { before: string; start: number; end: number; pasted: string };
-  private block?: { original: string; start: number; end: number };
+  private block?: TextRange & { original: string; inlinePastes: TextRange[] };
   private latest = "";
 
   paste(before: string, start: number, end: number, pasted: string) {
@@ -87,6 +100,7 @@ export class DraftProcessTracker {
       this.block = undefined;
       return;
     }
+    const largePaste = clipboard && countChars(clipboard.pasted) >= minPaste;
     const block = this.block;
     if (block && before !== after) {
       let start = clipboard?.start ?? 0;
@@ -99,25 +113,39 @@ export class DraftProcessTracker {
         }
       }
       const delta = newEnd - oldEnd;
-      if (clipboard && start < block.end && oldEnd > block.start) {
+      const inlinePaste = clipboard && !largePaste && start === oldEnd && block.start < start && start < block.end;
+      if (clipboard && !inlinePaste && start < block.end && oldEnd > block.start) {
         this.block = undefined;
       } else if (oldEnd <= block.start) {
         block.start += delta;
         block.end += delta;
+        block.inlinePastes = moveRanges(block.inlinePastes, start, oldEnd, delta);
       } else if (start < block.end) {
         if (start < block.start || oldEnd > block.end) this.block = undefined;
-        else block.end += delta;
+        else {
+          block.end += delta;
+          block.inlinePastes = moveRanges(block.inlinePastes, start, oldEnd, delta);
+          if (inlinePaste) {
+            block.inlinePastes.push({ start, end: newEnd });
+            block.inlinePastes.sort((a, b) => a.start - b.start);
+          }
+        }
       }
     }
-    if (clipboard && countChars(clipboard.pasted) >= minPaste && !this.assess(after)) {
-      this.block = { original: clipboard.pasted, start: clipboard.start, end: clipboard.start + clipboard.pasted.length };
+    if (largePaste && !this.assess(after)) {
+      this.block = { original: clipboard.pasted, start: clipboard.start, end: clipboard.start + clipboard.pasted.length, inlinePastes: [] };
     }
   }
 
   assess(value: string): DraftProcess | undefined {
     const block = this.block;
     if (!block || this.latest !== value) return;
-    const current = value.slice(block.start, block.end);
+    let current = "", from = block.start;
+    for (const { start, end } of block.inlinePastes) {
+      current += value.slice(from, start);
+      from = end;
+    }
+    current += value.slice(from, block.end);
     const originalSize = countChars(block.original);
     const changes = measureChanges(block.original, current);
     if (!changes) return;
