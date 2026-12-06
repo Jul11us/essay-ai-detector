@@ -5,7 +5,9 @@ import json
 import os
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from app.errors import DetectError
 from app.model_artifacts import MODEL_COMMITS, MODEL_IDS, MODEL_SHA256, verify_artifacts
@@ -26,6 +28,8 @@ HF_MIRROR = "https://hf-mirror.com"
 
 LANG_NAMES = {"zh": "中文", "en": "英文"}
 _EN_SENTENCE_CACHE_SIZE = 128
+_EN_PARAGRAPH_CACHE_SIZE = 128
+_Score = TypeVar("_Score", float, tuple[float, ...])
 
 
 def project_root() -> Path:
@@ -64,6 +68,7 @@ class ModelHub:
         self.loaded = {"zh": False, "en": False}
         self._lock = threading.Lock()
         self._en_sentence_scores: OrderedDict[bytes, tuple[float, ...]] = OrderedDict()
+        self._en_paragraph_scores: OrderedDict[bytes, float] = OrderedDict()
         self._models: dict = {}
         self._tokenizers: dict = {}
         self._heads: dict[str, str] = {}
@@ -201,6 +206,7 @@ class ModelHub:
         self._stride["en"] = EN_INFER_STRIDE
         self.revisions["en"] = model_revision(path, self._runtimes["en"])
         self._en_sentence_scores = OrderedDict()
+        self._en_paragraph_scores = OrderedDict()
 
     def _download_zh(self) -> str:
         repo_id = MODEL_IDS["zh"]
@@ -308,7 +314,12 @@ class ModelHub:
 
     def score(self, text: str, lang: str) -> float:
         self.assert_ready(lang)
-        return self._forward(text, lang)
+        if lang != "en":
+            return self._forward(text, lang)
+        return self._cached_english_score(
+            self._en_paragraph_scores, text.encode("utf-8", "surrogatepass"),
+            _EN_PARAGRAPH_CACHE_SIZE, lambda: self._forward(text, lang),
+        )
 
     def score_many(self, texts: list[str], lang: str) -> list[float]:
         """逐句打分用：一批短文本成批前向。没加载真实模型时（测试里）退回逐条 `score`。"""
@@ -320,19 +331,27 @@ class ModelHub:
 
         # 整批复用，保持原来的排序、padding 和数值；缓存不保留正文。
         encoded = json.dumps(texts, ensure_ascii=False).encode("utf-8", "surrogatepass")
+        return list(self._cached_english_score(
+            self._en_sentence_scores, encoded, _EN_SENTENCE_CACHE_SIZE,
+            lambda: tuple(self._forward_many(texts, lang)),
+        ))
+
+    def _cached_english_score(
+        self, cache: OrderedDict[bytes, _Score], encoded: bytes, size: int,
+        compute: Callable[[], _Score],
+    ) -> _Score:
         key = hashlib.sha256(encoded).digest()
         with self._lock:
-            cache = self._en_sentence_scores
             cached = cache.get(key)
             if cached is not None:
                 cache.move_to_end(key)
-                return list(cached)
+                return cached
 
-        scores = self._forward_many(texts, lang)
+        scores = compute()
         with self._lock:
-            cache[key] = tuple(scores)
+            cache[key] = scores
             cache.move_to_end(key)
-            if len(cache) > _EN_SENTENCE_CACHE_SIZE:
+            if len(cache) > size:
                 cache.popitem(last=False)
         return scores
 

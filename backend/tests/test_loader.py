@@ -165,3 +165,21 @@ def test_english_sentence_cache_keeps_order_and_evicts_least_recently_used(monke
     assert hub.score_many(ordered, "en") == [.3, .4]
     assert hub.score_many(reversed_order, "en") == [.4, .3]
     assert calls == [(texts, "en") for texts in (ordered, reversed_order, ["new"], reversed_order)]
+
+
+def test_english_paragraph_cache_reuses_only_exact_text(monkeypatch):
+    hub = ModelHub()
+    hub.loaded = {"en": True, "zh": True}
+    calls = []
+
+    def forward(text, lang):
+        calls.append((text, lang))
+        return len(text) / 100
+
+    monkeypatch.setattr(hub, "_forward", forward)
+    assert hub.score("original", "en") == .08
+    assert hub.score("edited", "en") == .06
+    assert hub.score("original", "en") == .08
+    assert hub.score("original", "zh") == .08
+    assert hub.score("original", "zh") == .08
+    assert calls == [("original", "en"), ("edited", "en"), ("original", "zh"), ("original", "zh")]
