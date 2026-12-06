@@ -66,22 +66,33 @@ function measureChanges(before: string, after: string) {
   return { kept, added, removed };
 }
 
-type TextRange = { start: number; end: number };
+type ExcludedRange = { start: number; end: number; priorWording: string };
 
-function moveRanges(ranges: TextRange[], start: number, oldEnd: number, delta: number) {
-  return ranges.flatMap((range) => {
-    if (range.end <= start) return [range];
-    if (range.start >= oldEnd) return [{ start: range.start + delta, end: range.end + delta }];
-    const remaining: TextRange[] = [];
-    if (range.start < start) remaining.push({ start: range.start, end: start });
-    if (range.end > oldEnd) remaining.push({ start: oldEnd + delta, end: range.end + delta });
-    return remaining;
-  });
+function projectText(value: string, start: number, end: number, ranges: ExcludedRange[], includePriorWording: boolean) {
+  let result = "";
+  for (const range of ranges) {
+    result += value.slice(start, range.start);
+    if (includePriorWording) result += range.priorWording;
+    start = range.end;
+  }
+  return result + value.slice(start, end);
+}
+
+function updateExclusions(ranges: ExcludedRange[], before: string, start: number, oldEnd: number, delta: number, exclude: boolean) {
+  const preceding = ranges.filter((range) => range.end < start);
+  const touching = ranges.filter((range) => range.end >= start && range.start <= oldEnd);
+  const following = ranges.filter((range) => range.start > oldEnd)
+    .map((range) => ({ ...range, start: range.start + delta, end: range.end + delta }));
+  if (!exclude && !touching.length) return [...preceding, ...following];
+  const left = Math.min(start, touching[0]?.start ?? start);
+  const right = Math.max(oldEnd, touching.at(-1)?.end ?? oldEnd);
+  const priorWording = projectText(before, left, right, touching, true);
+  return [...preceding, { start: left, end: right + delta, priorWording }, ...following];
 }
 
 export class DraftProcessTracker {
   private pending?: { before: string; start: number; end: number; pasted: string };
-  private block?: TextRange & { original: string; inlinePastes: TextRange[] };
+  private block?: { start: number; end: number; original: string; exclusions: ExcludedRange[] };
   private latest = "";
 
   paste(before: string, start: number, end: number, pasted: string) {
@@ -119,41 +130,36 @@ export class DraftProcessTracker {
       } else if (oldEnd <= block.start) {
         block.start += delta;
         block.end += delta;
-        block.inlinePastes = moveRanges(block.inlinePastes, start, oldEnd, delta);
+        block.exclusions = block.exclusions.map((range) => ({ ...range, start: range.start + delta, end: range.end + delta }));
       } else if (start < block.end) {
         if (start < block.start || oldEnd > block.end) this.block = undefined;
         else {
+          const atBoundary = start === block.start || oldEnd === block.end;
+          block.exclusions = updateExclusions(block.exclusions, before, start, oldEnd, delta, !!inlinePaste || atBoundary);
           block.end += delta;
-          block.inlinePastes = moveRanges(block.inlinePastes, start, oldEnd, delta);
-          if (inlinePaste) {
-            block.inlinePastes.push({ start, end: newEnd });
-            block.inlinePastes.sort((a, b) => a.start - b.start);
-          }
         }
       }
     }
     if (largePaste && !this.assess(after)) {
-      this.block = { original: clipboard.pasted, start: clipboard.start, end: clipboard.start + clipboard.pasted.length, inlinePastes: [] };
+      this.block = { original: clipboard.pasted, start: clipboard.start, end: clipboard.start + clipboard.pasted.length, exclusions: [] };
     }
   }
 
   assess(value: string): DraftProcess | undefined {
     const block = this.block;
     if (!block || this.latest !== value) return;
-    let current = "", from = block.start;
-    for (const { start, end } of block.inlinePastes) {
-      current += value.slice(from, start);
-      from = end;
-    }
-    current += value.slice(from, block.end);
+    const current = projectText(value, block.start, block.end, block.exclusions, false);
     const originalSize = countChars(block.original);
     const changes = measureChanges(block.original, current);
     if (!changes) return;
-    const { kept, added, removed } = changes;
+    const { kept } = changes;
     const total = countChars(value);
     if (kept < minPaste || kept * 2 < total || kept * 5 < originalSize * 4) return;
-    const reworded = added >= 4 && removed >= 4 && added * 5 <= originalSize
-      && wordingOnly(block.original) !== wordingOnly(current);
+    const usePriorWording = block.exclusions.some((range) => range.priorWording);
+    const wording = usePriorWording ? projectText(value, block.start, block.end, block.exclusions, true) : current;
+    const wordingChanges = usePriorWording ? measureChanges(block.original, wording) : changes;
+    const reworded = wordingChanges && wordingChanges.added >= 4 && wordingChanges.removed >= 4
+      && wordingChanges.added * 5 <= originalSize && wordingOnly(block.original) !== wordingOnly(wording);
     return {
       kind: reworded ? "paste_reworded" : "paste_dominant",
       percent: Math.round(100 * kept / total),

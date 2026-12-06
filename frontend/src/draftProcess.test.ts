@@ -106,6 +106,37 @@ describe("DraftProcessTracker", () => {
     expect(tracker.assess(revised)?.kind).toBe("paste_reworded");
   });
 
+  it.each([11, 29, 43])("ignores typed edits inside and touching inline pastes at varied positions (seed %i)", (seed) => {
+    const tracker = new DraftProcessTracker();
+    const body = "A field survey took place near the reservoir. " + block;
+    let draft = paste(tracker, body);
+    for (let i = 0; i < 3; i++) {
+      seed = (seed * 48271) % 2147483647;
+      const at = 50 + (seed % (draft.length - 51));
+      const citation = ` (Wilder${i}, 2024)`;
+      const cited = paste(tracker, citation, draft, at);
+      const renamed = cited.replace(citation, ` (Reynolds${i}, 2024)`);
+      tracker.change(cited, renamed, "insertText");
+      expect(tracker.assess(renamed)?.kind).toBe("paste_dominant");
+      draft = renamed.replace(` (Reynolds${i}, 2024)`, ` [Reynolds${i}, 2024; archived]`);
+      tracker.change(renamed, draft, "insertText");
+      expect(tracker.assess(draft)?.kind).toBe("paste_dominant");
+    }
+    const revised = draft.replace("field survey", "on-site review");
+    tracker.change(draft, revised, "insertText");
+    expect(tracker.assess(revised)?.kind).toBe("paste_reworded");
+  });
+
+  it("ignores a replacement spanning the start of a secondary paste", () => {
+    const tracker = new DraftProcessTracker();
+    const draft = paste(tracker, block);
+    const at = draft.indexOf("park.") + "park".length;
+    const cited = paste(tracker, " (Wilder, 2024)", draft, at);
+    const revised = cited.replace("park (Wilder", "garden (Reynolds");
+    tracker.change(cited, revised, "insertText");
+    expect(tracker.assess(revised)?.kind).toBe("paste_dominant");
+  });
+
   it("uses the newer paste when it replaces the original pasted text", () => {
     const tracker = new DraftProcessTracker();
     paste(tracker, block);
