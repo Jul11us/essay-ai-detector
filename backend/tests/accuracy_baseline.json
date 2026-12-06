@@ -44,11 +44,11 @@
   "models": {
     "en": {
       "model_id": "ShantanuT01/vanguard-ai-text-detector",
-      "model_revision": "sha256:713c8350aab03818a6712c46d6dbc64437fd9a18267791617b43986c08027d82"
+      "model_revision": "sha256:6025d0e8922bf5c1288ae761f744a267f3d99542778b5fc6278324fcfd5ffb93"
     },
     "zh": {
       "model_id": "yuchuantian/AIGC_detector_zhv3",
-      "model_revision": "sha256:280c211bdf3d03554b891f69c04a2f3865062c910f2d8fadbc3a31cd8ba0e1c0"
+      "model_revision": "sha256:609ae206f04c9902fbb742e5ccff818a23eb5e2db89094830937af51e93d3642"
     }
   },
   "pinned_model_commits": {
