@@ -96,6 +96,23 @@ describe("DraftProcessTracker", () => {
     const replacement = paste(tracker, block.replace("original report", "earlier survey"), block, 0, block.length);
     expect(tracker.assess(replacement)).toEqual({ kind: "paste_dominant", percent: 100 });
   });
+
+  it("uses the newer paste when it replaces the body but leaves the pasted title", () => {
+    const tracker = new DraftProcessTracker();
+    const title = "Field notes from the park\n\n";
+    const original = paste(tracker, title + block);
+    const body = block.replace("original report", "earlier survey");
+    const replacement = paste(tracker, body, original, title.length, original.length);
+    expect(tracker.assess(replacement)?.kind).toBe("paste_dominant");
+  });
+
+  it("does not attribute a pasted phrase replacing part of the tracked text to typing", () => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, block);
+    const start = block.indexOf("original report");
+    const updated = paste(tracker, "earlier survey", block, start, start + "original report".length);
+    expect(tracker.assess(updated)?.kind).not.toBe("paste_reworded");
+  });
 });
 
 it("adds only advisory metadata to bilingual results, retaining the other section and its verdict", () => {

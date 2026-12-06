@@ -99,12 +99,13 @@ export class DraftProcessTracker {
         }
       }
       const delta = newEnd - oldEnd;
-      if (oldEnd <= block.start) {
+      if (clipboard && start < block.end && oldEnd > block.start) {
+        this.block = undefined;
+      } else if (oldEnd <= block.start) {
         block.start += delta;
         block.end += delta;
       } else if (start < block.end) {
-        const replacedByPaste = clipboard && start === block.start && oldEnd === block.end;
-        if (replacedByPaste || start < block.start || oldEnd > block.end) this.block = undefined;
+        if (start < block.start || oldEnd > block.end) this.block = undefined;
         else block.end += delta;
       }
     }
