@@ -1,7 +1,7 @@
 import type { DraftProcess } from "./types";
 import { isBilingual, isSectionErr } from "./types";
 import type { Outcome } from "./aggregate";
-import { diffText } from "./versions";
+import { diffText, diffTokens } from "./versions";
 
 export type DraftField = "text" | "en" | "zh";
 
@@ -19,6 +19,51 @@ export function withDraftProcess(result: Outcome, evidence?: Partial<Record<Draf
 const minPaste = 200;
 const countChars = (text: string) => Array.from(text.replace(/\s/gu, "")).length;
 const countWording = (text: string) => Array.from(text.match(/[\p{L}\p{N}]/gu) ?? []).length;
+
+function sparseChanges(before: string, after: string) {
+  const left = diffTokens(before), right = diffTokens(after);
+  const maxEdits = 128;
+  const offset = maxEdits + 1;
+  const farthest = new Int32Array(offset * 2 + 1);
+  const keptChars = new Int32Array(farthest.length);
+  const keptWording = new Int32Array(farthest.length);
+  let budget = 600_000;
+  // Myers frontier: each diagonal carries the overlap along its shortest edit path.
+  for (let edits = 0; edits <= maxEdits; edits++) {
+    for (let diagonal = -edits; diagonal <= edits; diagonal += 2) {
+      const index = offset + diagonal;
+      const insert = diagonal === -edits || (diagonal !== edits && farthest[index - 1] < farthest[index + 1]);
+      const previous = insert ? index + 1 : index - 1;
+      let x = farthest[previous] + (insert ? 0 : 1);
+      let y = x - diagonal;
+      let kept = keptChars[previous], wording = keptWording[previous];
+      while (x < left.length && y < right.length && left[x] === right[y]) {
+        if (--budget < 0) return;
+        kept += countChars(left[x]);
+        wording += countWording(left[x]);
+        x++; y++;
+      }
+      if (x === left.length && y === right.length) {
+        return { kept, added: countWording(after) - wording, removed: countWording(before) - wording };
+      }
+      farthest[index] = x;
+      keptChars[index] = kept;
+      keptWording[index] = wording;
+    }
+  }
+}
+
+function measureChanges(before: string, after: string) {
+  const { chunks, granular } = diffText(before, after);
+  if (!granular) return sparseChanges(before, after);
+  let kept = 0, added = 0, removed = 0;
+  for (const { kind, text } of chunks) {
+    if (kind === "same") kept += countChars(text);
+    else if (kind === "add") added += countWording(text);
+    else removed += countWording(text);
+  }
+  return { kept, added, removed };
+}
 
 export class DraftProcessTracker {
   private pending?: { before: string; start: number; end: number; pasted: string };
@@ -69,14 +114,9 @@ export class DraftProcessTracker {
     if (!block || this.latest !== value) return;
     const current = value.slice(block.start, block.end);
     const originalSize = countChars(block.original);
-    const { chunks, granular } = diffText(block.original, current);
-    if (!granular) return;
-    let kept = 0, added = 0, removed = 0;
-    for (const { kind, text } of chunks) {
-      if (kind === "same") kept += countChars(text);
-      else if (kind === "add") added += countWording(text);
-      else removed += countWording(text);
-    }
+    const changes = measureChanges(block.original, current);
+    if (!changes) return;
+    const { kept, added, removed } = changes;
     const total = countChars(value);
     if (kept < minPaste || kept * 2 < total || kept * 5 < originalSize * 4) return;
     return {

@@ -21,6 +21,19 @@ describe("DraftProcessTracker", () => {
     expect(tracker.assess(revised)).toMatchObject({ kind: "paste_reworded" });
   });
 
+  it("retains the advisory after two small replacements far apart", () => {
+    const tracker = new DraftProcessTracker();
+    const essay = "Original introduction. " + block.repeat(12) + " Final conclusion.";
+    paste(tracker, essay);
+    const first = essay.replace("Original introduction", "Initial overview");
+    tracker.change(essay, first, "insertText");
+    const second = first.replace("Final conclusion", "Closing remarks");
+    tracker.change(first, second, "insertText");
+    const evidence = tracker.assess(second);
+    expect(evidence?.kind).toBe("paste_reworded");
+    expect(evidence?.percent).toBeGreaterThanOrEqual(99);
+  });
+
   it("does not count paste that never changed the field, typed text, or pasted text that was overwritten", () => {
     const tracker = new DraftProcessTracker();
     tracker.paste("", 0, 0, block);
