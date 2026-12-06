@@ -21,16 +21,6 @@ const countChars = (text: string) => Array.from(text.replace(/\s/gu, "")).length
 const countWording = (text: string) => Array.from(text.match(/[\p{L}\p{N}]/gu) ?? []).length;
 const wordingOnly = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 
-function hasInsertedWording(before: string, after: string) {
-  const original = wordingOnly(before);
-  const revised = wordingOnly(after);
-  let matched = 0;
-  for (let i = 0; i < original.length && matched < revised.length; i++) {
-    if (original[i] === revised[matched]) matched++;
-  }
-  return matched < revised.length;
-}
-
 function sparseChanges(before: string, after: string) {
   const left = diffTokens(before), right = diffTokens(after);
   const maxEdits = 128;
@@ -76,7 +66,22 @@ function measureChanges(before: string, after: string) {
   return { kept, added, removed };
 }
 
-type ExcludedRange = { start: number; end: number; priorWording: string };
+type TextRange = { start: number; end: number };
+type ExcludedRange = TextRange & { priorWording: string };
+
+function trackInsertions(ranges: TextRange[], start: number, oldEnd: number, newEnd: number, inserted: boolean) {
+  const delta = newEnd - oldEnd;
+  const remaining = ranges.flatMap((range) => {
+    if (range.end <= start) return [range];
+    if (range.start >= oldEnd) return [{ start: range.start + delta, end: range.end + delta }];
+    const parts: TextRange[] = [];
+    if (range.start < start) parts.push({ start: range.start, end: start });
+    if (range.end > oldEnd) parts.push({ start: newEnd, end: range.end + delta });
+    return parts;
+  });
+  if (inserted) remaining.push({ start, end: newEnd });
+  return remaining;
+}
 
 function projectText(value: string, start: number, end: number, ranges: ExcludedRange[], includePriorWording: boolean) {
   let result = "";
@@ -102,7 +107,7 @@ function updateExclusions(ranges: ExcludedRange[], before: string, start: number
 
 export class DraftProcessTracker {
   private pending?: { before: string; start: number; end: number; pasted: string };
-  private block?: { start: number; end: number; original: string; exclusions: ExcludedRange[] };
+  private block?: TextRange & { original: string; exclusions: ExcludedRange[]; insertions: TextRange[] };
   private latest = "";
 
   paste(before: string, start: number, end: number, pasted: string) {
@@ -141,16 +146,24 @@ export class DraftProcessTracker {
         block.start += delta;
         block.end += delta;
         block.exclusions = block.exclusions.map((range) => ({ ...range, start: range.start + delta, end: range.end + delta }));
+        block.insertions = trackInsertions(block.insertions, start, oldEnd, newEnd, false);
       } else if (start < block.end) {
         if (start < block.start || oldEnd > block.end) this.block = undefined;
         else {
           block.exclusions = updateExclusions(block.exclusions, before, start, oldEnd, delta, !!inlinePaste);
+          const excluded = block.exclusions.some((range) => range.end >= start && range.start <= newEnd);
+          const removed = wordingOnly(before.slice(start, oldEnd));
+          const inserted = wordingOnly(after.slice(start, newEnd));
+          const retainsInsertion = removed === inserted
+            && block.insertions.some((range) => range.start < oldEnd && range.end > start);
+          block.insertions = trackInsertions(block.insertions, start, oldEnd, newEnd,
+            !clipboard && !excluded && !!inserted && (inserted !== removed || retainsInsertion));
           block.end += delta;
         }
       }
     }
     if (largePaste && !this.assess(after)) {
-      this.block = { original: clipboard.pasted, start: clipboard.start, end: clipboard.start + clipboard.pasted.length, exclusions: [] };
+      this.block = { original: clipboard.pasted, start: clipboard.start, end: clipboard.start + clipboard.pasted.length, exclusions: [], insertions: [] };
     }
   }
 
@@ -168,7 +181,8 @@ export class DraftProcessTracker {
     const wording = usePriorWording ? projectText(value, block.start, block.end, block.exclusions, true) : current;
     const wordingChanges = usePriorWording ? measureChanges(block.original, wording) : changes;
     const reworded = wordingChanges && wordingChanges.added >= 4 && wordingChanges.removed >= 4
-      && wordingChanges.added * 5 <= originalSize && hasInsertedWording(block.original, wording);
+      && wordingChanges.added * 5 <= originalSize && wordingOnly(block.original) !== wordingOnly(wording)
+      && block.insertions.some(({ start, end }) => wordingOnly(value.slice(start, end)));
     return {
       kind: reworded ? "paste_reworded" : "paste_dominant",
       percent: Math.round(100 * kept / total),

@@ -167,6 +167,14 @@ describe("DraftProcessTracker", () => {
     expect(tracker.assess(revised)?.kind).toBe("paste_dominant");
   });
 
+  it("counts typed replacement wording even when its letters can be found in order in the original word", () => {
+    const tracker = new DraftProcessTracker();
+    const original = paste(tracker, "The precipitation changed the route. " + block);
+    const revised = original.replace("precipitation", "rain");
+    tracker.change(original, revised, "insertText");
+    expect(tracker.assess(revised)?.kind).toBe("paste_reworded");
+  });
+
   it("uses the newer paste when it replaces the body but leaves the pasted title", () => {
     const tracker = new DraftProcessTracker();
     const title = "Field notes from the park\n\n";
