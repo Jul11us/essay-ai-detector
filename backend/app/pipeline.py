@@ -266,12 +266,13 @@ def _run_document_sentences(
     parts: list[str], score_fn: ScoreFn, score_many: ScoreManyFn
 ) -> list[dict]:
     reviews: list[dict] = []
-    group: list[_SentencePlan] = []
-    queries: list[str] = []
-
-    def flush() -> None:
-        nonlocal queries
-        if len(group) == 1 or len(queries) < _MIN_PACKED_QUERIES:
+    # 从文末两段一组。前面段落增加、删掉或重切时，后面的整组仍能命中缓存。
+    start = 0
+    width = 1 if len(parts) % 2 else 2
+    while start < len(parts):
+        group = [_plan_sentences("en", part) for part in parts[start : start + width]]
+        queries = [query for plan in group for query in plan.queries]
+        if len(group) == 1 or not _MIN_PACKED_QUERIES <= len(queries) <= _MAX_PACKED_QUERIES:
             for plan in group:
                 probs = _score_sentence_queries(plan.queries, "en", score_fn, score_many)
                 reviews.append(_render_sentences("en", plan, probs))
@@ -282,15 +283,6 @@ def _run_document_sentences(
                 end = offset + len(plan.queries)
                 reviews.append(_render_sentences("en", plan, probs[offset:end]))
                 offset = end
-        group.clear()
-        queries = []
-
-    for part in parts:
-        plan = _plan_sentences("en", part)
-        if len(queries) + len(plan.queries) > _MAX_PACKED_QUERIES:
-            flush()
-        group.append(plan)
-        queries.extend(plan.queries)
-    if group:
-        flush()
+        start += width
+        width = 2
     return reviews

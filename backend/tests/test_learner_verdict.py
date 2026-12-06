@@ -185,3 +185,43 @@ def test_api_reuses_exact_sentence_batches_after_paragraph_edit(monkeypatch):
     hub._en_sentence_scores.clear()
     assert detect(edited_text) == edited
     assert len(calls) == 5
+
+
+def test_api_keeps_later_sentence_batch_keys_after_an_early_paragraph_splits(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import loader, main
+
+    hub = loader.ModelHub()
+    hub.loaded["en"] = True
+    hub._models["en"] = object()
+    monkeypatch.setattr(hub, "score", lambda *_: .9)
+    batches = []
+
+    def forward_many(queries, lang):
+        batches.append(queries)
+        return [sum(map(ord, query)) % 100 / 100 for query in queries]
+
+    monkeypatch.setattr(hub, "_forward_many", forward_many)
+    monkeypatch.setattr(main, "hub", hub)
+    client = TestClient(main.app)
+
+    def detect(parts):
+        response = client.post("/api/detect", json={"lang": "en", "text": "\n\n".join(parts)})
+        assert response.status_code == 200
+        return response.json()
+
+    def paragraph(index):
+        return " ".join(f"The student describes part {index}, example {j}, in the story." for j in range(6))
+
+    original = [paragraph(i) for i in range(5)]
+    first = detect(original)
+    assert [len(batch) for batch in batches] == [12, 24, 24]
+
+    edited = [paragraph("0A"), paragraph("0B"), *original[1:]]
+    updated = detect(edited)
+    assert [len(batch) for batch in batches] == [12, 24, 24, 24]
+    assert [p["sentences"] for p in updated["paragraphs"][2:]] == [
+        p["sentences"] for p in first["paragraphs"][1:]
+    ]
+    hub._en_sentence_scores.clear()
+    assert detect(edited) == updated
