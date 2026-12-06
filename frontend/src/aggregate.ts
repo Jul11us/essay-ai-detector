@@ -253,6 +253,7 @@ export function replaceParagraph(doc: DetectOk, index: number, piece: DetectOk, 
   ].map((p, i) => ({ ...p, index: i }));
   const current = { ...doc };
   if (edited) {
+    delete current.draft_process;
     delete current.paraphrase_review;
     delete current.second_opinion_score;
   }

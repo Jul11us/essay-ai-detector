@@ -22,6 +22,7 @@ import type { DetectOk, SentenceReview } from "./types";
 import { ScopeSummary } from "./ScopeSelector";
 import { ReviewSidebar, focusSentence, reviewItems, type ReviewTarget } from "./ReviewSidebar";
 import type { ProcessEvidence } from "./processEvidence";
+import { DraftProcessNote } from "./DraftProcessNote";
 
 export { Compare } from "./Compare";
 
@@ -159,7 +160,8 @@ export function ResultCard({
           <h3>判定依据</h3>
           <ul>{verdict.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
         </div>
-        <ProcessAssessment evidence={processEvidence} />
+        {data.draft_process && <DraftProcessNote evidence={data.draft_process} />}
+        {(processEvidence.kind !== "none" || !data.draft_process) && <ProcessAssessment evidence={processEvidence} />}
       </div>
       <div className="result-actions">
         <WordReportButton data={data} />

@@ -52,4 +52,13 @@ describe("buildReportHtml", () => {
     expect(html).toContain("&lt;private title&gt;");
     expect(html).not.toContain("作业审查");
   });
+
+  it("includes a separate paste-and-reword advisory without changing the verdict", () => {
+    const normal = buildReportHtml(DATA);
+    const html = buildReportHtml({ ...DATA, draft_process: { kind: "paste_reworded", percent: 93 } });
+    expect(normal).not.toContain("建议核对可能的改写");
+    expect(html).toContain("建议核对可能的改写");
+    expect(html).toContain("93%");
+    expect(html.match(/<p class="score">[^<]+/)?.[0]).toBe(normal.match(/<p class="score">[^<]+/)?.[0]);
+  });
 });

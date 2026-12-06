@@ -36,10 +36,10 @@ export function recordRecheck<T extends Outcome>(previous: Outcome, next: T, lab
 }
 
 export type DiffChunk = { kind: "same" | "remove" | "add"; text: string };
-const tokens = (text: string) => text.match(/\s+|[\p{Script=Han}]|[\p{L}\p{N}_]+|[^\s]/gu) || [];
+export const diffTokens = (text: string) => text.match(/\s+|[\p{Script=Han}]|[\p{L}\p{N}_]+|[^\s]/gu) || [];
 export function diffText(before: string, after: string): { chunks: DiffChunk[]; granular: boolean } {
   if (before === after) return { chunks: [{kind:"same",text:before}], granular:true };
-  const left = tokens(before), right = tokens(after);
+  const left = diffTokens(before), right = diffTokens(after);
   let start = 0, end = 0;
   while (start < left.length && start < right.length && left[start] === right[start]) start++;
   while (end < left.length - start && end < right.length - start && left[left.length-1-end] === right[right.length-1-end]) end++;
@@ -73,7 +73,7 @@ export function alignParagraphs(before: DetectOk, after: DetectOk): ParagraphPai
   if (a.length*b.length > 40_000) return [...a.map((before)=>({before})),...b.map((after)=>({after}))];
   const text = (p: DetectOk["paragraphs"][number]) => p.text || p.excerpt;
   const stop = new Set(["a","an","the","and","or","of","to","in","on","for","is","was","we","it","with"]);
-  const sets = (p: DetectOk["paragraphs"][number]) => new Set(tokens(text(p).toLowerCase()).filter((t)=>/[\p{L}\p{N}]/u.test(t) && !stop.has(t)).slice(0,150));
+  const sets = (p: DetectOk["paragraphs"][number]) => new Set(diffTokens(text(p).toLowerCase()).filter((t)=>/[\p{L}\p{N}]/u.test(t) && !stop.has(t)).slice(0,150));
   const left = a.map(sets), right = b.map(sets);
   const width = b.length+1, costs = new Float64Array((a.length+1)*width);
   const weight = (i:number,j:number) => {

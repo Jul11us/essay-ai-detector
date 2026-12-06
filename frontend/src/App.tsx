@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
 import { BatchPanel } from "./BatchPanel";
 import { BilingualResult } from "./BilingualResult";
 import { InputPanel } from "./InputPanel";
 import { ResultCard } from "./ResultView";
 import { assessProcess } from "./processEvidence";
+import { DraftProcessTracker, type DraftField } from "./draftProcess";
 import { VersionPanel } from "./VersionPanel";
 import type { Side } from "./aggregate";
 import { canSubmit } from "./copy";
@@ -39,6 +40,7 @@ export default function App() {
   const [text, setText] = useState("");
   const [enText, setEnText] = useState("");
   const [zhText, setZhText] = useState("");
+  const draftProcess = useRef<Partial<Record<DraftField, DraftProcessTracker>>>({});
   const [mixOpen, setMixOpen] = useState(false);
   const status = useModelStatus();
   const detector = useDetector();
@@ -107,6 +109,19 @@ export default function App() {
 
   const suggestion = suggestLanguage(file ? filePreview?.text ?? "" : [text, enText, zhText].join("\n"));
 
+  const tracker = (field: DraftField) => draftProcess.current[field] ??= new DraftProcessTracker();
+  const onDraftPaste = (field: DraftField, event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const { value, selectionStart, selectionEnd } = event.currentTarget;
+    tracker(field).paste(value, selectionStart, selectionEnd, event.clipboardData.getData("text/plain"));
+  };
+  const onDraftChange = (field: DraftField, event: ChangeEvent<HTMLTextAreaElement>) => {
+    const [before, setValue] = field === "en" ? [enText, setEnText] : field === "zh" ? [zhText, setZhText] : [text, setText];
+    const after = event.currentTarget.value;
+    tracker(field).change(before, after, (event.nativeEvent as InputEvent).inputType ?? "");
+    setValue(after);
+    detector.forgetResult();
+  };
+
   // 选一个文件走单篇流程（先预览）；选多个走批量流程（逐个检测，汇总成表）。
   const onFiles = (list: File[]) => {
     if (list.length > 1) {
@@ -135,16 +150,21 @@ export default function App() {
         setSingleTaskId(null); detector.reset(); setOpenIndex(null); setTaskSaving(false);
         await batch.start(id); return;
       }
+      const split = lang === "bi" && (enText.trim() || zhText.trim());
+      const evidence = file ? undefined : split
+        ? { en: draftProcess.current.en?.assess(enText), zh: draftProcess.current.zh?.assess(zhText) }
+        : { text: draftProcess.current.text?.assess(text) };
       const input = { lang, text, en: enText, zh: zhText, selection, source_sha256: filePreview?.source_sha256 };
       const previous = singleTaskId ? library.get(singleTaskId) : null;
       const task = previous?.kind === "single" && previous.state !== "complete" && JSON.stringify(previous.input) === JSON.stringify(input) ? previous : await library.create({ kind: "single", input, preview: filePreview, result: null }, file ? [file] : [], file?.name || `文字检测 · ${lang === "en" ? "英文" : lang === "bi" ? "中英分开" : "中文"}`);
       setSingleTaskId(task.id); setBatchTaskId(null); setOpenIndex(null); batch.setFiles([]); setTaskSaving(false);
-      await withTaskLock(task.id, () => { setAwaitingResult(true); return detector.submit({ ...input, file }); });
+      await withTaskLock(task.id, () => { setAwaitingResult(true); return detector.submit({ ...input, file }, evidence); });
     } catch (err) { detector.setError(err instanceof Error ? err.message : "任务无法保存或开始。"); }
     finally { setTaskSaving(false); }
   };
 
   const loadExample = (example: (typeof EXAMPLES)[number]) => {
+    draftProcess.current = {};
     batch.setFiles([]);
     setBatchTaskId(null); setSingleTaskId(null);
     setOpenIndex(null);
@@ -173,6 +193,7 @@ export default function App() {
       onFile(null); batch.restore(restoredFiles, interruptedBatch(task.rows)); setBatchTaskId(task.id);
       if (!task.rows.length) batch.restore(restoredFiles, restoredFiles.map((f) => ({ name: f.name, status: "cancelled" })));
     } else {
+      draftProcess.current = {};
       batch.setFiles([]); setLang(task.input.lang); setText(task.input.text); setEnText(task.input.en); setZhText(task.input.zh); setMixOpen(task.input.lang === "bi" && !!task.input.text);
       fileInput.restore(restoredFiles[0] || null, task.preview, task.input.selection); setSingleTaskId(task.id);
       if (task.result) { detector.adopt(task.result); setAwaitingResult(true); }
@@ -232,11 +253,10 @@ export default function App() {
         setLang={setLang}
         suggestion={suggestion}
         text={text}
-        setText={setText}
         enText={enText}
-        setEnText={setEnText}
         zhText={zhText}
-        setZhText={setZhText}
+        onDraftPaste={onDraftPaste}
+        onDraftChange={onDraftChange}
         mixOpen={mixOpen}
         setMixOpen={setMixOpen}
         file={file}
@@ -247,7 +267,6 @@ export default function App() {
         previewError={previewError}
         fileInputRef={fileInputRef}
         onFile={onFile}
-        forgetResult={detector.forgetResult}
         busy={busy}
         locked={locked}
         batchFiles={batch.files}

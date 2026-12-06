@@ -16,7 +16,8 @@ import {
   type SentenceScan,
 } from "./api";
 import { canSubmit, formatResult } from "./copy";
-import type { DetectOk, Lang, SentenceReview } from "./types";
+import type { DetectOk, DraftProcess, Lang, SentenceReview } from "./types";
+import { withDraftProcess, type DraftField } from "./draftProcess";
 import { keepReviews } from "./reviews";
 import { recordReview } from "./writingProcess";
 import { appendVersion, ensureVersions, recordRecheck } from "./versions";
@@ -180,7 +181,7 @@ export function useDetector() {
     setCopied(null);
   }
 
-  async function submit(input: DetectInput) {
+  async function submit(input: DetectInput, evidence?: Partial<Record<DraftField, DraftProcess>>) {
     const { lang, text, file, en: enText, zh: zhText } = input;
     if (!lang || !canSubmit(lang, text, file, { en: enText, zh: zhText })) {
       setError("请粘贴或上传，并先选择语言。");
@@ -211,7 +212,7 @@ export function useDetector() {
       if (isDetectErr(data)) {
         setError(data.message);
       } else {
-        setResult(ensureVersions(data));
+        setResult(ensureVersions(withDraftProcess(data, evidence)));
         scanEpoch.current = mine;
         setScanToken(mine);
       }
@@ -277,7 +278,12 @@ export function useDetector() {
         // 重测期间整篇逐句打分还在跑，其它段可能刚拿到句子分数；别用发请求时的旧快照盖掉。
         if (side === "single" && !isBilingual(cur)) return recordRecheck(cur, carrySentences(cur, merged), `第 ${index + 1} 段重测`);
         const part = isBilingual(cur) && side !== "single" ? cur[side] : null;
-        if (part && !isSectionErr(part)) return recordRecheck(cur, { ...cur, [side]: carrySentences(part, merged), detection_scope: merged.detection_scope ?? cur.detection_scope }, `${side === "en" ? "英文" : "中文"}第 ${index + 1} 段重测`);
+        if (part && !isSectionErr(part)) {
+          const next = { ...cur, [side]: carrySentences(part, merged), detection_scope: merged.detection_scope ?? cur.detection_scope };
+          const original = part.paragraphs.find((p) => p.index === index);
+          if (draft.trim() !== (original?.text || original?.excerpt)) delete next.draft_process;
+          return recordRecheck(cur, next, `${side === "en" ? "英文" : "中文"}第 ${index + 1} 段重测`);
+        }
         return cur;
       });
       // 改过的这一段自动重新逐句打分，不用再点「定位」。
