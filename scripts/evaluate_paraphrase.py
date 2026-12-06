@@ -36,7 +36,7 @@ def csv_rows(path):
 
 
 def json_lines(path):
-    return list(map(json.loads, path.read_text().splitlines()))
+    return list(map(json.loads, path.read_text(encoding="utf-8").splitlines()))
 
 
 def prepare(out):
@@ -124,9 +124,9 @@ def prepare(out):
     detect_quotas = {k: n for k, n in en.DEFAULT_QUOTAS.items() if k[0] == "detectrl"}
     old = en.select(out, detect_quotas, OLD_SEED)
     old_norm = {school.normalized(r["text"]) for r in old}
-    detect_test = json.loads((raw / "detectrl_arxiv_test.json").read_text())
+    detect_test = json.loads((raw / "detectrl_arxiv_test.json").read_text(encoding="utf-8"))
     all_test_norm = {school.normalized(r["text"]) for r in detect_test}
-    detect_train = json.loads((raw / "detectrl_arxiv_train.json").read_text())
+    detect_train = json.loads((raw / "detectrl_arxiv_train.json").read_text(encoding="utf-8"))
     for split, upstream, data, excluded, limits in (
         ("dev", "train", detect_train, all_test_norm, (48, 20, 20, 20, 50)),
         ("test", "test", detect_test, old_norm, (112, 32, 32, 40, 80)),
@@ -144,7 +144,9 @@ def prepare(out):
     if {r["group"] for r in rows["dev"]} & {r["group"] for r in rows["test"]}:
         raise ValueError("Development and test groups overlap")
     for split, records in rows.items():
-        (out / f"{split}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+        (out / f"{split}.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8",
+        )
         print(split, dict(Counter(f"{r['source']}/{r['kind']}" for r in records)), flush=True)
 
 
@@ -221,7 +223,7 @@ def score(out, split, model_name):
         candidate = load_candidate(model_name)
     destination = out / f"{split}-{model_name}.jsonl"
     partial = destination.with_suffix(".part")
-    with partial.open("w") as stream:
+    with partial.open("w", encoding="utf-8") as stream:
         for i, row in enumerate(rows, 1):
             text = row.pop("text")
             if baseline:
@@ -307,11 +309,11 @@ def main():
         score(out, args.split, args.model)
     elif args.command == "freeze":
         thresholds = {name: freeze_threshold(joined_scores(out, "dev", name)) for name in MODEL_SPECS}
-        with frozen.open("x") as stream:
+        with frozen.open("x", encoding="utf-8") as stream:
             json.dump(thresholds, stream, indent=2)
-        print(frozen.read_text())
+        print(frozen.read_text(encoding="utf-8"))
     elif args.command == "report":
-        thresholds = json.loads(frozen.read_text())
+        thresholds = json.loads(frozen.read_text(encoding="utf-8"))
         report = {}
         for name, (_, vendor) in MODEL_SPECS.items():
             report[name] = {}
