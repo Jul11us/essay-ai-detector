@@ -99,14 +99,15 @@ export function recordRecheck<T extends Outcome>(previous: Outcome, next: T, lab
 }
 
 export type DiffChunk = { kind: "same" | "remove" | "add"; text: string };
-const tokens = (text: string) => text.match(/\s+|[\p{Script=Han}]|[\p{L}\p{N}_]+|[^\s]/gu) || [];
+export const diffTokens = (text: string) =>
+  text.match(/\s+|[\p{Script=Han}]|[\p{L}\p{N}_]+|[^\s]/gu) || [];
 export function diffText(
   before: string,
   after: string,
 ): { chunks: DiffChunk[]; granular: boolean } {
   if (before === after) return { chunks: [{ kind: "same", text: before }], granular: true };
-  const left = tokens(before),
-    right = tokens(after);
+  const left = diffTokens(before),
+    right = diffTokens(after);
   let start = 0,
     end = 0;
   while (start < left.length && start < right.length && left[start] === right[start]) start++;
@@ -189,7 +190,7 @@ export function alignParagraphs(before: DetectOk, after: DetectOk): ParagraphPai
   ]);
   const sets = (p: DetectOk["paragraphs"][number]) =>
     new Set(
-      tokens(text(p).toLowerCase())
+      diffTokens(text(p).toLowerCase())
         .filter((t) => /[\p{L}\p{N}]/u.test(t) && !stop.has(t))
         .slice(0, 150),
     );

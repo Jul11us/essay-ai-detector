@@ -31,6 +31,27 @@ function doc(paragraphs: DetectOk["paragraphs"]): DetectOk {
 }
 
 describe("replaceParagraph", () => {
+  it("keeps input evidence only while the document text matches", () => {
+    const part = {
+      index: 0,
+      text: "Original body.",
+      excerpt: "Original body.",
+      score: 0.1,
+      verdict: "low",
+      char_count: 450,
+    } as const;
+    const current = {
+      ...doc([part]),
+      draft_process: { kind: "paste_reworded", percent: 98 } as const,
+    };
+    const unchanged = replaceParagraph(current, 0, doc([part]));
+    expect(unchanged.draft_process).toEqual(current.draft_process);
+    const revised = { ...part, text: "Revised body.", excerpt: "Revised body." };
+    const changed = replaceParagraph(current, 0, doc([revised]));
+    expect(changed).not.toHaveProperty("draft_process");
+    expect(changed.verdict).toBe(unchanged.verdict);
+  });
+
   it.each(["en", "zh"] as const)(
     "rechecks the %s long-document boundary after an edit grows and then shrinks a document",
     (lang) => {

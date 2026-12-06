@@ -92,6 +92,11 @@ class Calibration(ReportModel):
     note: Annotated[str, Field(max_length=4000)]
 
 
+class DraftProcess(ReportModel):
+    kind: Literal["paste_dominant", "paste_reworded"]
+    percent: Annotated[int, Field(ge=50, le=100, strict=True)]
+
+
 class LanguageReport(ReportModel):
     lang: Literal["en", "zh"]
     score: Probability
@@ -109,6 +114,7 @@ class LanguageReport(ReportModel):
     paragraphs: Annotated[list[Paragraph], Field(min_length=1, max_length=1000)]
     ignored: Annotated[list[Ignored], Field(max_length=1000)] = []
     detection_scope: DetectionScope | None = None
+    draft_process: DraftProcess | None = None
 
     @model_validator(mode="after")
     def bounded_text(self):
@@ -142,6 +148,7 @@ class BilingualReport(ReportModel):
     en: LanguageReport | SectionError | None = None
     zh: LanguageReport | SectionError | None = None
     detection_scope: DetectionScope | None = None
+    draft_process: DraftProcess | None = None
 
     @model_validator(mode="after")
     def correct_language(self):
@@ -220,6 +227,25 @@ def _scope_section(doc, scope: DetectionScope | None):
             doc.add_paragraph(item.text)
 
 
+def _draft_process_section(doc, evidence: DraftProcess | None):
+    if evidence is None:
+        return
+    reworded = evidence.kind == "paste_reworded"
+    doc.add_heading(
+        "写作过程提示：建议核对可能的改写" if reworded else "写作过程提示：大段粘贴", level=2
+    )
+    detail = f"输入稿约 {evidence.percent}% 的非空白字符与一次本页粘贴的内容相同。"
+    detail += (
+        "该段在提交前出现少量措辞替换，可核对原稿或引用来源。"
+        if reworded
+        else "单凭粘贴不能判断是否改写。"
+    )
+    doc.add_paragraph(detail)
+    doc.add_paragraph(
+        "只依据本页记录；粘贴自己的稿件后修改也会出现这种记录。这不是作者、AI 来源或改写的证明，模型分数和分档不变。"
+    )
+
+
 def _language_section(doc, result: LanguageReport):
     doc.add_heading("中文部分" if result.lang == "zh" else "英文部分", level=1)
     summary = doc.add_paragraph()
@@ -232,6 +258,7 @@ def _language_section(doc, result: LanguageReport):
         f"文本充分度：{CONFIDENCE[result.confidence]} · 非空白字符 {result.char_count} · 词数 {result.word_count}"
     )
     doc.add_paragraph("文本充分度反映长度及各段一致性，不是判断正确的概率。")
+    _draft_process_section(doc, result.draft_process)
     legend = doc.add_paragraph("句子颜色：")
     for band in ("low", "uncertain", "high"):
         run = legend.add_run(f" {VERDICT[band]} ")
@@ -347,6 +374,7 @@ def build_word_report(result: LanguageReport | BilingualReport) -> bytes:
     _scope_section(doc, result.detection_scope)
     if isinstance(result, BilingualReport):
         doc.add_paragraph(result.note)
+        _draft_process_section(doc, result.draft_process)
         for lang, label in (("en", "英文部分"), ("zh", "中文部分")):
             if lang == "zh":
                 doc.add_page_break()

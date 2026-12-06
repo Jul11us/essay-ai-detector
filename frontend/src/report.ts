@@ -12,6 +12,13 @@ import { suspectKey, topSuspects } from "./aggregate";
 import { composition, spanPlace } from "./composition";
 import { downloadText } from "./download";
 import { REVIEW_LABEL } from "./reviews";
+import { draftProcessNote } from "./draftProcess";
+
+function draftProcessHtml(evidence: DetectOk["draft_process"]) {
+  if (!evidence) return "";
+  const { heading, detail, caveat } = draftProcessNote(evidence);
+  return `<h2>${esc(heading)}</h2><p>${esc(detail)}</p><p>${esc(caveat)}</p>`;
+}
 
 function esc(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => {
@@ -105,6 +112,7 @@ function sectionHtml(data: DetectOk): string {
     <h2>判定依据</h2><ul>${verdictReasons(data)
       .reasons.map((reason) => `<li>${esc(reason)}</li>`)
       .join("")}</ul>
+    ${draftProcessHtml(data.draft_process)}
     ${data.detection_scope ? `<h2>实际检测范围</h2><p>${esc(data.detection_scope.source_name)}：选中 ${data.detection_scope.selected_blocks} / ${data.detection_scope.total_blocks} 段，${data.detection_scope.selected_chars} / ${data.detection_scope.total_chars} 个非空白字符。</p><p>${esc(data.detection_scope.note)}</p>${data.detection_scope.excluded.map((item) => `<details><summary>${esc(item.reason)}</summary><p>${esc(item.text)}</p></details>`).join("")}` : ""}
     ${compoHtml}
     <p>文本充分度只由长度和段落分数计算。</p>
@@ -182,6 +190,7 @@ export function buildBilingualReport(data: BilingualOk, generatedAt = ""): strin
     <div class="banner"><strong>本机作文模型检测报告 · 中英分开</strong><br>不是学校、期刊或知网出具的文件。${esc(data.disclaimer)}</div>
     <p>导出时间：${esc(when)}</p>
     <p>${esc(data.note)}</p>
+    ${draftProcessHtml(data.draft_process)}
     ${block("英文部分", data.en)}
     ${block("中文部分", data.zh)}
     <p class="foot">${esc(data.disclaimer)}</p>

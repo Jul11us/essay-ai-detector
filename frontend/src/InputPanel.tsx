@@ -1,6 +1,7 @@
-import { useRef, type RefObject } from "react";
+import { useRef, type ClipboardEvent, type ChangeEvent, type RefObject } from "react";
 import type { FilePreview } from "./api";
 import { canSubmit, formatElapsed } from "./copy";
+import type { DraftField } from "./draftProcess";
 import { LANGUAGE_LABEL } from "./languageHint";
 import type { Lang, Status } from "./types";
 import { ScopeSelector } from "./ScopeSelector";
@@ -13,11 +14,10 @@ export type InputPanelProps = {
   setLang: (lang: Lang) => void;
   suggestion: Lang | null;
   text: string;
-  setText: (value: string) => void;
   enText: string;
-  setEnText: (value: string) => void;
   zhText: string;
-  setZhText: (value: string) => void;
+  onDraftPaste: (field: DraftField, event: ClipboardEvent<HTMLTextAreaElement>) => void;
+  onDraftChange: (field: DraftField, event: ChangeEvent<HTMLTextAreaElement>) => void;
   mixOpen: boolean;
   setMixOpen: (open: boolean) => void;
   file: File | null;
@@ -28,7 +28,6 @@ export type InputPanelProps = {
   previewError: string | null;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onFile: (file: File | null) => void;
-  forgetResult: () => void;
   busy: boolean;
   /** 单篇检测或批量检测任意一个在跑：输入区整体禁用。 */
   locked: boolean;
@@ -52,11 +51,10 @@ export function InputPanel({
   setLang,
   suggestion,
   text,
-  setText,
   enText,
-  setEnText,
   zhText,
-  setZhText,
+  onDraftPaste,
+  onDraftChange,
   mixOpen,
   setMixOpen,
   file,
@@ -67,7 +65,6 @@ export function InputPanel({
   previewError,
   fileInputRef,
   onFile,
-  forgetResult,
   busy,
   locked,
   batchFiles,
@@ -214,10 +211,8 @@ export function InputPanel({
                 id="manuscript-text"
                 aria-label="粘贴正文"
                 value={text}
-                onChange={(e) => {
-                  setText(e.target.value);
-                  forgetResult();
-                }}
+                onPaste={(e) => onDraftPaste("text", e)}
+                onChange={(e) => onDraftChange("text", e)}
                 placeholder="在这里输入或粘贴需要复核的文字…"
                 rows={9}
                 disabled={hasFile || locked}
@@ -234,10 +229,8 @@ export function InputPanel({
                     ref={focusRestoredDraft}
                     id="english-manuscript"
                     value={enText}
-                    onChange={(e) => {
-                      setEnText(e.target.value);
-                      forgetResult();
-                    }}
+                    onPaste={(e) => onDraftPaste("en", e)}
+                    onChange={(e) => onDraftChange("en", e)}
                     placeholder="Abstract、英文标题、英文参考文献。"
                     rows={8}
                     disabled={hasFile || locked}
@@ -247,10 +240,8 @@ export function InputPanel({
                   中文正文
                   <textarea
                     value={zhText}
-                    onChange={(e) => {
-                      setZhText(e.target.value);
-                      forgetResult();
-                    }}
+                    onPaste={(e) => onDraftPaste("zh", e)}
+                    onChange={(e) => onDraftChange("zh", e)}
                     placeholder="中文正文。不要和英文摘要混在同一栏。"
                     rows={8}
                     disabled={hasFile || locked}
@@ -267,10 +258,8 @@ export function InputPanel({
                   粘贴正文
                   <textarea
                     value={text}
-                    onChange={(e) => {
-                      setText(e.target.value);
-                      forgetResult();
-                    }}
+                    onPaste={(e) => onDraftPaste("text", e)}
+                    onChange={(e) => onDraftChange("text", e)}
                     placeholder="中文段和英文段可以粘在一起，按段落的文字自动拆开。"
                     rows={8}
                     disabled={hasFile || locked}
@@ -283,6 +272,11 @@ export function InputPanel({
           {batchSelectionError && (
             <p className="fail" role="alert">
               {batchSelectionError}
+            </p>
+          )}
+          {!hasFile && (
+            <p className="fine">
+              页面可根据本次粘贴与后续修改提供复核提示；只在本机保留摘要，不保存粘贴原文或逐键记录。
             </p>
           )}
           {inBatch && (

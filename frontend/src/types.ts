@@ -27,6 +27,7 @@ export type DetectionScope = {
   excluded: { text: string; reason: string }[];
   note: string;
 };
+export type DraftProcess = { kind: "paste_dominant" | "paste_reworded"; percent: number };
 
 export type SentenceHit = {
   review?: SentenceReview;
@@ -66,6 +67,7 @@ export type ParagraphHit = {
 };
 
 export type DetectOk = {
+  draft_process?: DraftProcess;
   writing_process?: WritingProcess;
   version_history?: DocumentVersion[];
   detection_scope?: DetectionScope;
@@ -121,6 +123,7 @@ export type CalibrationInfo = {
 export type SectionErr = { error: string; message: string };
 
 export type BilingualOk = {
+  draft_process?: DraftProcess;
   writing_process?: WritingProcess;
   version_history?: DocumentVersion[];
   detection_scope?: DetectionScope;

@@ -5,6 +5,7 @@ import type { BilingualOk, DetectOk } from "./types";
 import { isSectionErr } from "./types";
 import { WordReportButton } from "./WordReportButton";
 import { ExportMenu } from "./ExportMenu";
+import { DraftProcessNote } from "./DraftProcessNote";
 
 export function BilingualResult({
   data,
@@ -16,6 +17,7 @@ export function BilingualResult({
   return (
     <div className="bilingual">
       <p className="fine">{data.note}</p>
+      {data.draft_process && <DraftProcessNote evidence={data.draft_process} />}
       <div className="result-actions">
         <WordReportButton data={data} combined />
         <ExportMenu>
