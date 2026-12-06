@@ -1158,7 +1158,7 @@ summary {
 .result-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 260px;
-  gap: 40px;
+  gap: 24px 40px;
   padding: 36px 36px 30px;
   align-items: center;
 }
@@ -1221,6 +1221,42 @@ summary {
   font-size: 10px;
   color: var(--muted);
   line-height: 1.7;
+}
+.result-raw-score {
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.verdict-reasons {
+  grid-column: 1/-1;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+.verdict-reasons h3 {
+  font-size: 13px;
+  color: var(--ink);
+  margin: 0;
+}
+.verdict-reasons ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+.process-assessment {
+  grid-column: 1/-1;
+  background: #f6f8fb;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 14px 18px;
+}
+.process-assessment h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.process-assessment p {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+  margin: 5px 0 0;
 }
 .result-actions {
   display: flex;

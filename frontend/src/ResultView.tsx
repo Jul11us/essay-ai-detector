@@ -4,8 +4,8 @@ import { CompositionPanel } from "./CompositionPanel";
 import { suspectKey, topSuspects, type Suspect } from "./aggregate";
 import { composition } from "./composition";
 import {
-  AI_SCORE_LABEL,
-  AI_SCORE_NOTE,
+  RAW_SCORE_NOTE,
+  verdictReasons,
   CONF_LABEL,
   SHORT_PARAGRAPH_CHARS,
   formatPercent,
@@ -21,6 +21,7 @@ import { ExportMenu } from "./ExportMenu";
 import type { DetectOk, SentenceReview } from "./types";
 import { ScopeSummary } from "./ScopeSelector";
 import { ReviewSidebar, focusSentence, reviewItems, type ReviewTarget } from "./ReviewSidebar";
+import type { ProcessEvidence } from "./processEvidence";
 
 export { Compare } from "./Compare";
 
@@ -48,8 +49,45 @@ function SuspectList({ lang, suspects }: { lang: string; suspects: Suspect[] }) 
   );
 }
 
+function ProcessAssessment({ evidence }: { evidence: ProcessEvidence }) {
+  if (evidence.kind === "none")
+    return (
+      <div className="process-assessment">
+        <h3>写作过程辅助评估：暂无过程证据</h3>
+        <p>没有足够的留档可核对正文变化。记录缺失不代表稿件没有修改过。</p>
+      </div>
+    );
+
+  const label = {
+    supports: "与较高档信号一致，仍需人工复核",
+    diverges: "与较高档信号不一致，建议人工复核",
+    review: "虽为较低档，建议核对大段新增内容",
+    context: "提供复核线索，不改变分档",
+  }[evidence.assessment];
+  const reason =
+    evidence.kind === "bulk"
+      ? `最近一次有文字变化的重测中新增了一整块文字，约占当前正文的 ${Math.round(evidence.share * 100)}%。`
+      : `当前稿件可核对到 ${evidence.count} 次修改重测；${
+          {
+            mixed: "其中有大幅改动，不能判断写作是逐步完成还是集中完成。",
+            unmeasured: "其中有改动超出精细对比范围，无法判断改动幅度。",
+            revisions: "正文分多次修改，单看最终分数无法反映这些变化。",
+          }[evidence.kind]
+        }`;
+  return (
+    <div className="process-assessment">
+      <h3>写作过程辅助评估：{label}</h3>
+      <p>{reason}</p>
+      <p>
+        只依据本机留档，不记录键盘输入或外部写作。大段新增也可能是从其他编辑器转入，不能据此判断作者或文字来源；模型分数和分档不变。
+      </p>
+    </div>
+  );
+}
+
 export function ResultCard({
   data,
+  processEvidence,
   copied,
   onCopy,
   onSaveVersion,
@@ -63,6 +101,7 @@ export function ResultCard({
   onReview,
 }: {
   data: DetectOk;
+  processEvidence: ProcessEvidence;
   copied: boolean;
   onCopy: (data: DetectOk) => void;
   onSaveVersion: () => void;
@@ -98,6 +137,7 @@ export function ResultCard({
     }
   }
   const percent = formatPercent(data.score);
+  const verdict = verdictReasons(data);
   const shortParas = data.paragraphs.filter(isShortParagraph);
   const mainParas = data.paragraphs.filter((p) => !isShortParagraph(p));
   const collapseShort = mainParas.length > 0 && shortParas.length > 0;
@@ -121,25 +161,37 @@ export function ResultCard({
           <p className="result-kicker">检测结果 · {data.lang === "zh" ? "中文" : "英文"}</p>
           <h2>{headline}</h2>
           <p className="result-lead">
-            {data.confidence === "low"
-              ? data.verdict === "high"
-                ? "只有一个段落，文本充分度仍低；全文已达较高档，请对照原句和上下文人工复核。"
-                : "文本偏短或只有一个段落，单个高分还不足以给出明确结论。请查看原句和上下文。"
-              : "请先看标记的原句和上下文。单个分数不能证明文字来源。"}
+            {data.verdict === "uncertain" && data.verdict_adjustment
+              ? data.verdict_adjustment.note
+              : data.confidence === "low"
+                ? data.verdict === "high"
+                  ? "只有一个段落，文本充分度仍低；全文已达较高档，请对照原句和上下文人工复核。"
+                  : data.verdict === "low"
+                    ? "文本偏短或只有一个段落，较低分也不能说明是人写的。请查看原句和上下文。"
+                    : "文本偏短或只有一个段落，分数还不足以给出明确结论。请查看原句和上下文。"
+                : "请先看标记的原句和上下文。单个分数不能证明文字来源。"}
           </p>
           {data.mixed_variance && <p className="mix">各段差异较大，建议逐段查看。</p>}
         </div>
         <div
           className={`result-score ${data.verdict}`}
           role="group"
-          aria-label={`全文${AI_SCORE_LABEL}：${percent}%`}
+          aria-label={`全文判定：${verdict.label}；模型原始分：${percent}%；${RAW_SCORE_NOTE}`}
         >
-          <span className="result-score-label">
-            全文 AI 倾向分数 <span>模型原始分数</span>
-          </span>
-          <strong>{percent}%</strong>
-          <small>{AI_SCORE_NOTE}</small>
+          <span className="result-score-label">全文判定</span>
+          <strong>{verdict.label}</strong>
+          <span className="result-raw-score">模型原始分：{percent}%</span>
+          <small>{RAW_SCORE_NOTE}</small>
         </div>
+        <div className="verdict-reasons">
+          <h3>判定依据</h3>
+          <ul>
+            {verdict.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+        <ProcessAssessment evidence={processEvidence} />
       </div>
       <div className="result-actions">
         <WordReportButton data={data} />

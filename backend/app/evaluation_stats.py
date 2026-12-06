@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
@@ -16,6 +17,49 @@ LABELS = {"human", "ai", "mixed"}
 LANGS = {"en", "zh"}
 VERDICTS = {"low", "uncertain", "high"}
 CONFIDENCES = {"low", "medium", "high", "unknown"}
+PARAPHRASE_METHODS = {
+    name
+    for method in ("back_translation", "dipper", "polish")
+    for name in (method, f"paraphrase_{method}", f"paraphrase_{method}_llm")
+}
+PROVENANCE_FIELDS = (
+    "author_names_sha256",
+    "first_version_at",
+    "published_at",
+    "authorship_evidence",
+    "ai_use_declaration",
+    "consent_reference",
+)
+
+
+def validate_provenance(row: dict) -> None:
+    if "author_names_sha256" in row and (
+        not isinstance(row["author_names_sha256"], str)
+        or not re.fullmatch(r"[0-9a-f]{64}", row["author_names_sha256"])
+    ):
+        raise ValueError("Invalid author_names_sha256")
+    for key in ("first_version_at", "published_at"):
+        if key in row:
+            value = row[key]
+            if not isinstance(value, str) or not re.fullmatch(
+                r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?", value
+            ):
+                raise ValueError(f"Invalid ISO date: {key}")
+            try:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValueError(f"Invalid ISO date: {key}") from None
+    for key, choices in (
+        ("authorship_evidence", {"publication_claim", "consented_attestation"}),
+        ("ai_use_declaration", {"none_found", "declared_no_ai", "declared_ai_use"}),
+    ):
+        if key in row and (not isinstance(row[key], str) or row[key] not in choices):
+            raise ValueError(f"Invalid {key}")
+    consent = row.get("consent_reference")
+    if consent is not None and (not isinstance(consent, str) or not consent.strip()):
+        raise ValueError("Invalid consent_reference")
+    if row.get("authorship_evidence") == "consented_attestation" and not consent:
+        raise ValueError("consented_attestation requires consent_reference")
 
 
 def make_records(rows: list[dict], predictions: list[dict]) -> list[dict]:
@@ -27,6 +71,7 @@ def make_records(rows: list[dict], predictions: list[dict]) -> list[dict]:
     validate_split_groups(rows)
     records = []
     for row in rows:
+        validate_provenance(row)
         p = by_id[row["id"]]
         score = p.get("score")
         if (
@@ -87,9 +132,26 @@ def make_records(rows: list[dict], predictions: list[dict]) -> list[dict]:
             "components",
             "training_overlap",
             "training_overlap_evidence",
+            "generation_method",
+            "source_key",
+            "attack_type",
+            "attack_method",
+            "data_type",
+            "llm_type",
+            "grade",
+            "prompt_name",
+            "prompt_id",
         ):
             if key in row:
                 record[key] = row[key]
+        for key in PROVENANCE_FIELDS:
+            if key in row:
+                record[key] = row[key]
+        if "generation_method" in record and (
+            not isinstance(record["generation_method"], str)
+            or not record["generation_method"].strip()
+        ):
+            raise ValueError(f"Invalid generation_method: {row['id']}")
         if row.get("_sha256"):
             record["input_sha256"] = row["_sha256"]
         records.append(record)
@@ -147,10 +209,36 @@ def length_bucket(record: dict) -> str:
     return "under_400_chars" if n < 400 else "400_to_1499_chars" if n < 1500 else "1500_plus_chars"
 
 
+def generation_counts(items: list[dict], confidence_level: float) -> dict:
+    result = counts(items, confidence_level)
+    result["verdicts"] = {
+        verdict: sum(r["verdict"] == verdict for r in items)
+        for verdict in ("low", "uncertain", "high")
+    }
+    result["ai_not_high_miss"] = rate(
+        sum(r["label"] == "ai" and r["verdict"] != "high" for r in items),
+        sum(r["label"] == "ai" for r in items),
+        confidence_level,
+    )
+    return result
+
+
 def summarize(rows: list[dict], predictions: list[dict], *, confidence_level: float = 0.95) -> dict:
     records = make_records(rows, predictions)
     groups: dict[str, list[dict]] = defaultdict(list)
+    methods: dict[str, list[dict]] = defaultdict(list)
+    families: dict[str, list[dict]] = defaultdict(list)
     for record in records:
+        method = record.get("generation_method", "unspecified")
+        methods[method].append(record)
+        family = (
+            "paraphrase"
+            if method in PARAPHRASE_METHODS
+            else "other"
+            if "generation_method" in record
+            else "unspecified"
+        )
+        families[family].append(record)
         bucket = length_bucket(record)
         for key in (
             f"lang:{record['lang']}",
@@ -173,6 +261,14 @@ def summarize(rows: list[dict], predictions: list[dict], *, confidence_level: fl
         "confidence_level": confidence_level,
         "overall": counts(records, confidence_level),
         "groups": {key: counts(items, confidence_level) for key, items in sorted(groups.items())},
+        "generation_methods": {
+            key: generation_counts(items, confidence_level)
+            for key, items in sorted(methods.items())
+        },
+        "generation_families": {
+            key: generation_counts(items, confidence_level)
+            for key, items in sorted(families.items())
+        },
         "latency": {
             "n": len(durations),
             "mean_ms": sum(durations) / len(durations) if durations else None,

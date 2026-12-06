@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.calibration_fit import ZH_GENRES, build_profile, validate_split_groups
-from app.evaluation_stats import LABELS, LANGS, summarize
+from app.evaluation_stats import LABELS, LANGS, summarize, validate_provenance
 from app.evaluation_summary import render_summary
 
 
@@ -29,6 +29,7 @@ def load_manifest(path: Path) -> list[dict]:
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Manifest rows must be objects")
+        validate_provenance(row)
         if not all(
             isinstance(row.get(k), str) and row[k].strip()
             for k in ("id", "file", "lang", "label", "source")
@@ -241,12 +242,15 @@ def run_api(rows: list[dict], base_url: str, checkpoint: Path | None = None) -> 
         ) as client:
             for number, row in enumerate(todo, 1):
                 path = row["_path"]
+                data = {"lang": row["lang"]}
+                if row["lang"] == "zh" and row.get("domain") in ZH_GENRES:
+                    data["genre"] = row["domain"]
                 started = time.perf_counter()
                 try:
                     with path.open("rb") as stream:
                         response = client.post(
                             "/api/detect",
-                            data={"lang": row["lang"]},
+                            data=data,
                             files={"file": (path.name, stream)},
                         )
                 except httpx.HTTPError:

@@ -205,6 +205,161 @@ def test_report_uses_allowlist_without_essay_text_or_input_paths():
     )
 
 
+def test_manifest_provenance_survives_safe_report_export(tmp_path):
+    (tmp_path / "h.txt").write_text("human writing", encoding="utf-8")
+    provenance = {
+        "author_names_sha256": "a" * 64,
+        "first_version_at": "2026-08-01T12:30:00Z",
+        "published_at": "2026-09-01",
+        "authorship_evidence": "publication_claim",
+        "ai_use_declaration": "none_found",
+        "consent_reference": None,
+    }
+    rows = load_manifest(_manifest(tmp_path, [{**_row("h", "h.txt"), **provenance}]))
+    record = make_records(rows, [{"id": "h", "score": 0.1, "verdict": "low"}])[0]
+    assert {key: record[key] for key in provenance} == provenance
+    assert "file" not in record and "_path" not in record
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"author_names_sha256": "names"},
+        {"author_names_sha256": None},
+        {"first_version_at": "2026-02-30"},
+        {"published_at": "2026-09-01T12:00:00"},
+        {"published_at": "yesterday"},
+        {"published_at": None},
+        {"authorship_evidence": "verified"},
+        {"authorship_evidence": []},
+        {"ai_use_declaration": "no_ai_proven"},
+        {"consent_reference": " "},
+        {"authorship_evidence": "consented_attestation"},
+        {"authorship_evidence": "consented_attestation", "consent_reference": None},
+    ],
+)
+def test_manifest_rejects_invalid_submission_provenance(tmp_path, patch):
+    (tmp_path / "h.txt").write_text("human writing", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_manifest(_manifest(tmp_path, [{**_row("h", "h.txt"), **patch}]))
+
+
+def test_consented_attestation_requires_reference_not_public_identity():
+    row = {
+        **_row("h", "h.txt"),
+        "authorship_evidence": "consented_attestation",
+        "consent_reference": "registry:private-001",
+    }
+    record = make_records([row], [{"id": "h", "score": 0.1, "verdict": "low"}])[0]
+    assert record["consent_reference"] == "registry:private-001"
+
+
+def test_generation_provenance_and_breakdown_keep_binary_misses_separate():
+    rows = [
+        {"id": str(i), "lang": "en", "label": label, "source": "test", "generation_method": method}
+        for i, (label, method) in enumerate(
+            [
+                ("ai", "paraphrase_back_translation_llm"),
+                ("ai", "paraphrase_dipper_llm"),
+                ("ai", "paraphrase_polish_llm"),
+                ("human", "paraphrase_dipper_llm"),
+                ("mixed", "paraphrase_dipper_llm"),
+                ("ai", "direct_prompt"),
+            ]
+        )
+    ]
+    provenance = {
+        "source_key": "upstream-17",
+        "attack_type": "paraphrase",
+        "attack_method": "back_translation",
+        "data_type": "paraphrase_back_translation_llm",
+        "llm_type": "ChatGPT",
+        "grade": "8",
+        "prompt_name": "essay",
+        "prompt_id": "prompt-1",
+    }
+    rows[0].update(
+        provenance, text="PRIVATE BODY", attack_text="PRIVATE ATTACK", source_text="PRIVATE SOURCE"
+    )
+    predictions = [
+        {"id": str(i), "score": 0.5, "verdict": verdict}
+        for i, verdict in enumerate(["low", "uncertain", "high", "low", "uncertain", "low"])
+    ]
+    report = summarize(rows, predictions)
+    assert all(report["records"][0][key] == value for key, value in provenance.items())
+    assert report["records"][0]["generation_method"] == "paraphrase_back_translation_llm"
+    assert "PRIVATE" not in json.dumps(report)
+    family = report["generation_families"]["paraphrase"]
+    assert family["n"] == 5
+    assert family["verdicts"] == {"low": 2, "uncertain": 2, "high": 1}
+    assert (family["ai_low_miss"]["count"], family["ai_low_miss"]["of"]) == (1, 3)
+    assert (family["ai_not_high_miss"]["count"], family["ai_not_high_miss"]["of"]) == (2, 3)
+    method = report["generation_methods"]["paraphrase_dipper_llm"]
+    assert method["labels"] == {"ai": 1, "human": 1, "mixed": 1}
+    assert method["ai_not_high_miss"]["rate"] == 1
+    assert report["generation_families"]["other"]["n"] == 1
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "back_translation",
+        "dipper",
+        "polish",
+        "paraphrase_back_translation",
+        "paraphrase_dipper",
+        "paraphrase_polish",
+    ],
+)
+def test_paraphrase_method_aliases(method):
+    report = summarize(
+        [{"id": "a", "lang": "en", "label": "ai", "source": "test", "generation_method": method}],
+        [{"id": "a", "score": 0.1, "verdict": "low"}],
+    )
+    assert report["generation_families"]["paraphrase"]["n"] == 1
+
+
+def test_generation_breakdown_handles_legacy_humans_unknown_methods_and_empty_input():
+    rows = [
+        {"id": "h", "lang": "en", "label": "human", "source": "test"},
+        {
+            "id": "a",
+            "lang": "en",
+            "label": "ai",
+            "source": "test",
+            "generation_method": "future_attack",
+        },
+    ]
+    report = summarize(
+        rows,
+        [{"id": "h", "score": 0.1, "verdict": "low"}, {"id": "a", "score": 0.9, "verdict": "high"}],
+    )
+    unknown = report["generation_methods"]["unspecified"]
+    assert unknown["verdicts"] == {"low": 1, "uncertain": 0, "high": 0}
+    assert unknown["ai_not_high_miss"] == {"count": 0, "of": 0, "rate": None, "wilson_ci": None}
+    assert "generation_method" not in report["records"][0]
+    assert report["generation_families"]["other"]["ai_not_high_miss"]["count"] == 0
+    with pytest.raises(ValueError, match="No samples"):
+        summarize([], [])
+
+
+@pytest.mark.parametrize("method", [None, 7, [], {}, "", "   "])
+def test_invalid_generation_method_is_rejected(method):
+    with pytest.raises(ValueError, match="Invalid generation_method"):
+        summarize(
+            [
+                {
+                    "id": "a",
+                    "lang": "en",
+                    "label": "ai",
+                    "source": "test",
+                    "generation_method": method,
+                }
+            ],
+            [{"id": "a", "score": 0.1, "verdict": "low"}],
+        )
+
+
 def test_api_calls_exact_endpoint_and_saves_safe_metadata(tmp_path, monkeypatch):
     data = b"sample essay"
     file = tmp_path / "essay.txt"
@@ -255,6 +410,39 @@ def test_api_failure_does_not_echo_response_or_exception(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError) as error:
         run_api([{"id": "h", "lang": "en", "_path": file}], "http://localhost:8000")
     assert str(error.value) == "h: API HTTP 500"
+
+
+@pytest.mark.parametrize(
+    "lang,domain,genre",
+    [
+        ("zh", "composition", "composition"),
+        ("zh", "paper", "paper"),
+        ("zh", "open_qa", None),
+        ("en", "paper", None),
+    ],
+)
+def test_api_forwards_only_chinese_composition_and_paper_genres(
+    tmp_path, monkeypatch, lang, domain, genre
+):
+    file = tmp_path / "essay.txt"
+    file.write_text("sample", encoding="utf-8")
+    seen = []
+    real_client = httpx.Client
+
+    def handler(request):
+        seen.append(request.content)
+        return httpx.Response(200, json={"score": 0.8, "verdict": "high", "model_id": "model"})
+
+    monkeypatch.setattr(
+        "httpx.Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)
+    )
+    run_api(
+        [{"id": "sample", "lang": lang, "domain": domain, "_path": file}], "http://localhost:8000"
+    )
+    if genre:
+        assert f'name="genre"\r\n\r\n{genre}\r\n'.encode() in seen[0]
+    else:
+        assert b'name="genre"' not in seen[0]
 
 
 @pytest.mark.parametrize(

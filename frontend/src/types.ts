@@ -2,6 +2,16 @@ export type Lang = "zh" | "en" | "bi";
 export type ScoreLang = "zh" | "en";
 export type Verdict = "low" | "uncertain" | "high";
 export type Confidence = "low" | "medium" | "high";
+export type VerdictAdjustment = {
+  code: "zh_medium_high_guard" | "en_sentence_median_guard";
+  observed: number | null;
+  threshold: number;
+  original_verdict: "high";
+  verdict: "uncertain";
+  note: string;
+  scored_sentences?: number;
+  pending_sentences?: boolean;
+};
 export type SentenceReview = {
   state: "reviewed" | "pending" | "revise";
   note: string;
@@ -43,6 +53,7 @@ export type ParagraphHit = {
   excerpt: string;
   /** 这一评分单元的全文。单段重测和逐句定位都用它，摘录只留给复制结果。 */
   text?: string;
+  joins_previous?: boolean;
   score: number;
   verdict: Verdict;
   /** 去空白后的字符数，也就是该段在全文里的权重。 */
@@ -60,11 +71,14 @@ export type DetectOk = {
   verdict: Verdict;
   confidence: Confidence;
   mixed_variance: boolean;
+  paraphrase_review?: boolean;
+  second_opinion_score?: number;
   char_count: number;
   word_count: number;
   model_id: string;
   model_revision?: string | null;
   calibration?: CalibrationInfo;
+  verdict_adjustment?: VerdictAdjustment | null;
   lang: ScoreLang;
   explanation: string;
   basis: string;
@@ -80,6 +94,7 @@ export type DetectOk = {
 };
 
 export type CalibrationInfo = {
+  genre?: string | null;
   status: "default" | "candidate" | "unvalidated" | "validated";
   applied: boolean;
   low: number;
