@@ -19,6 +19,7 @@ export function withDraftProcess(result: Outcome, evidence?: Partial<Record<Draf
 const minPaste = 200;
 const countChars = (text: string) => Array.from(text.replace(/\s/gu, "")).length;
 const countWording = (text: string) => Array.from(text.match(/[\p{L}\p{N}]/gu) ?? []).length;
+const wordingOnly = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 
 function sparseChanges(before: string, after: string) {
   const left = diffTokens(before), right = diffTokens(after);
@@ -119,8 +120,10 @@ export class DraftProcessTracker {
     const { kept, added, removed } = changes;
     const total = countChars(value);
     if (kept < minPaste || kept * 2 < total || kept * 5 < originalSize * 4) return;
+    const reworded = added >= 4 && removed >= 4 && added * 5 <= originalSize
+      && wordingOnly(block.original) !== wordingOnly(current);
     return {
-      kind: added >= 4 && removed >= 4 && added * 5 <= originalSize ? "paste_reworded" : "paste_dominant",
+      kind: reworded ? "paste_reworded" : "paste_dominant",
       percent: Math.round(100 * kept / total),
     };
   }

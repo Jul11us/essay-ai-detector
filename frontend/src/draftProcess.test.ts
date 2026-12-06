@@ -34,6 +34,17 @@ describe("DraftProcessTracker", () => {
     expect(evidence?.percent).toBeGreaterThanOrEqual(99);
   });
 
+  it.each([
+    block.replace("original", "ORIGINAL"),
+    block.replace("original report", "ORIGINAL\t  report").replace("park.", "park!"),
+    block.replace("original", "origi-nal"),
+  ])("treats case, whitespace, and punctuation edits as paste context only (%#)", (reformatted) => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, block);
+    tracker.change(block, reformatted, "insertText");
+    expect(tracker.assess(reformatted)?.kind).toBe("paste_dominant");
+  });
+
   it("does not count paste that never changed the field, typed text, or pasted text that was overwritten", () => {
     const tracker = new DraftProcessTracker();
     tracker.paste("", 0, 0, block);
