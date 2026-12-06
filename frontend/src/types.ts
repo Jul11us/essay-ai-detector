@@ -3,7 +3,7 @@ export type ScoreLang = "zh" | "en";
 export type Verdict = "low" | "uncertain" | "high";
 export type Confidence = "low" | "medium" | "high";
 export type VerdictAdjustment = {
-  code: "zh_medium_high_guard" | "en_sentence_median_guard";
+  code: "zh_medium_high_guard" | "en_sentence_median_guard" | "long_document_high_guard";
   observed: number | null;
   threshold: number;
   original_verdict: "high";
@@ -65,6 +65,7 @@ export type DetectOk = {
   model_id: string;
   model_revision?: string | null;
   calibration?: CalibrationInfo;
+  long_document?: { length: number; threshold: number };
   verdict_adjustment?: VerdictAdjustment | null;
   lang: ScoreLang;
   explanation: string;

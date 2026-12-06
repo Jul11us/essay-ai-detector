@@ -9,7 +9,7 @@ from app.errors import DISCLAIMER, DetectError
 from app.explain import basis, reading, review_outlook
 from app.extract import ExtractedText, extract_from_bytes
 from app.language import check_language
-from app.length import SENTENCE_REVIEW_MAX_CHARS, check_length, count_chars
+from app.length import LONG_DOCUMENT_MAX_SEGMENTS, SENTENCE_REVIEW_MAX_CHARS, check_length, count_chars
 from app.learner_verdict import guard_verdict
 from app.markers import find_markers
 from app.model_artifacts import MODEL_IDS
@@ -56,9 +56,13 @@ def run_detect(
     scored_text, scored_natural, ignored = prepare_scoring_text(
         extracted.text, extracted.natural_paragraphs
     )
-    check_length(scored_text, lang, floor=length_floor)
+    long_document = check_length(
+        scored_text, lang, floor=length_floor, allow_long_document=calibration_scope == "document",
+    )
     check_language(scored_text, lang)
     sections = split_paragraphs_with_joins(scored_text, lang, scored_natural)
+    if long_document is not None and len(sections) > LONG_DOCUMENT_MAX_SEGMENTS:
+        raise DetectError("too_long")
     parts = [part for part, _ in sections]
     try:
         probs = [float(score_fn(p, lang)) for p in parts]
@@ -83,7 +87,7 @@ def run_detect(
             reviews = [run_sentences(lang, p, score_fn, score_many=score_many) for p in parts]
         return reviews
 
-    agg, adjustment = guard_verdict(agg, lang, calibration, genre, sentence_reviews)
+    agg, adjustment = guard_verdict(agg, lang, calibration, genre, sentence_reviews, long_document=long_document)
     outlook = review_outlook(agg)
     threshold_basis = basis(
         model_id, lang, low_score=calibration["low"], high_score=calibration["high"], genre=applied_genre,
@@ -125,7 +129,9 @@ def run_detect(
             for p in agg.paragraphs
         ],
     }
-    if lang == "en" and calibration_scope == "document" and agg.verdict == "low" and second_score_fn is not None:
+    if long_document is not None:
+        result["long_document"] = long_document
+    if lang == "en" and calibration_scope == "document" and agg.verdict == "low" and second_score_fn is not None and long_document is None:
         try:
             second_score = second_score_fn(scored_text)
             if second_score is None or not isfinite(second_score) or not 0 <= second_score <= 1:

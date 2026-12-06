@@ -153,7 +153,13 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
   const stats = reaggregate(paragraphs, calibration?.applied ? calibration : undefined, doc.lang);
   let adjustment: VerdictAdjustment | null = null;
   if (stats.verdict === "high") {
-    if (doc.lang === "zh" && calibration?.genre !== "paper" && !calibration?.applied &&
+    if (doc.long_document) {
+      adjustment = {
+        code: "long_document_high_guard", observed: doc.long_document.length, threshold: doc.long_document.threshold,
+        original_verdict: "high", verdict: "uncertain",
+        note: "本报告来自超出原长度范围的文档。长文档已分段评分，但整篇较高档尚未验证，保守标为不确定；原始分数和段落档位不变。",
+      };
+    } else if (doc.lang === "zh" && calibration?.genre !== "paper" && !calibration?.applied &&
       stats.confidence === "medium" && stats.score < 0.925) {
       adjustment = {
         code: "zh_medium_high_guard", observed: stats.score, threshold: 0.925,

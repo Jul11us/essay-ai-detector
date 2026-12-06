@@ -31,6 +31,19 @@ function doc(paragraphs: DetectOk["paragraphs"]): DetectOk {
 }
 
 describe("replaceParagraph", () => {
+  it.each(["en", "zh"] as const)("keeps a long %s report from becoming high after a paragraph retest", (lang) => {
+    const part = { index: 0, text: "Body.", excerpt: "Body.", score: 0.95,
+      verdict: "high", char_count: 600 } as const;
+    const current = { ...doc([part, { ...part, index: 1 }]), lang,
+      long_document: { length: 10500, threshold: lang === "en" ? 8000 : 10000 } };
+    const next = replaceParagraph(current, 0, doc([part]));
+    expect(next).toMatchObject({
+      score: 0.95, verdict: "uncertain", long_document: current.long_document,
+      verdict_adjustment: { code: "long_document_high_guard", observed: 10500, threshold: current.long_document.threshold },
+    });
+    expect(next.paragraphs[0].verdict).toBe("high");
+  });
+
   it.each([0.0001, 0.2])("preserves document paraphrase review after an unchanged paragraph retest (%s)", (score) => {
     const current = Object.assign(doc([
       { index: 0, text: "Body.", excerpt: "Body.", score, verdict: "low", char_count: 450 },

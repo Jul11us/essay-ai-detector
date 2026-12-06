@@ -10,11 +10,18 @@ from calibration import DEFAULT_HIGH, DEFAULT_LOW
 def guard_verdict(
     result: AggregateResult, lang: str, calibration: dict, genre: str | None,
     sentence_reviews: Callable[[], list[dict]],
+    *, long_document: dict[str, int] | None = None,
 ) -> tuple[AggregateResult, dict | None]:
     if result.verdict != "high":
         return result, None
     reason = None
-    if (lang == "zh" and genre != "paper" and not calibration["applied"]
+    if long_document is not None:
+        reason = {
+            "code": "long_document_high_guard",
+            "observed": long_document["length"], "threshold": long_document["threshold"],
+            "note": "本报告来自超出原长度范围的文档。长文档已分段评分，但整篇较高档尚未验证，保守标为不确定；原始分数和段落档位不变。",
+        }
+    elif (lang == "zh" and genre != "paper" and not calibration["applied"]
             and calibration["low"] == DEFAULT_LOW and calibration["high"] == DEFAULT_HIGH
             and result.confidence == "medium" and result.score < .925):
         reason = {

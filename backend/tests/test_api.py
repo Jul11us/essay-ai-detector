@@ -3,8 +3,11 @@ import os
 os.environ["DETECTOR_SKIP_LOAD"] = "1"
 
 from fastapi.testclient import TestClient
+import pytest
 
+from app.length import LONG_DOCUMENT_MAX_CHARS, LONG_DOCUMENT_MAX_SEGMENTS, count_chars
 from app.main import app, hub
+from app.paragraphs import SEGMENT_CHARS
 
 
 def setup_function():
@@ -18,6 +21,69 @@ def test_health():
     c = TestClient(app)
     r = c.get("/api/health")
     assert r.status_code == 200
+
+
+@pytest.mark.parametrize(("lang", "first", "last", "expected"), [
+    ("zh", "甲" * 10500, "乙" * 3500, 0.25),
+    ("en", "red fish. " * 4200, "blue cat. " * 1400, 0.25),
+])
+def test_detect_long_document_aggregates_bounded_segments(monkeypatch, lang, first, last, expected):
+    seen = []
+
+    def score(part, score_lang):
+        assert score_lang == lang
+        assert len(part) <= SEGMENT_CHARS[lang]
+        seen.append(part)
+        return float(part.startswith(last[0]))
+
+    monkeypatch.setitem(hub.loaded, lang, True)
+    monkeypatch.setattr(hub, "score", score)
+    r = TestClient(app).post("/api/detect", json={"lang": lang, "text": first + "\n\n" + last})
+    assert r.status_code == 200
+    result = r.json()
+    assert result["score"] == expected
+    assert result["verdict"] == "low"
+    assert result["char_count"] == count_chars(first + last)
+    assert [p["text"] for p in result["paragraphs"]] == seen
+    assert [p["index"] for p in result["paragraphs"]] == list(range(len(seen)))
+    assert "".join("".join(seen).split()) == "".join((first + last).split())
+
+
+@pytest.mark.parametrize(("lang", "text", "length", "threshold"), [
+    ("zh", "甲" * 10500, 10500, 10000),
+    ("en", "word " * 8200, 8200, 8000),
+])
+def test_long_document_high_is_conservatively_uncertain(monkeypatch, lang, text, length, threshold):
+    monkeypatch.setitem(hub.loaded, lang, True)
+    monkeypatch.setattr(hub, "score", lambda *_: 0.99)
+
+    def unexpected_sentence_review(*_):
+        pytest.fail("A long document cannot be high even if its sentence scores are high")
+
+    monkeypatch.setattr(hub, "score_many", unexpected_sentence_review)
+    r = TestClient(app).post("/api/detect", json={"lang": lang, "text": text})
+    assert r.status_code == 200
+    result = r.json()
+    assert result["score"] == 0.99
+    assert result["verdict"] == "uncertain"
+    assert result["long_document"] == {"length": length, "threshold": threshold}
+    assert result["verdict_adjustment"]["code"] == "long_document_high_guard"
+    assert all(p["verdict"] == "high" for p in result["paragraphs"])
+
+
+@pytest.mark.parametrize("text", [
+    "甲" * (LONG_DOCUMENT_MAX_CHARS + 1),
+    "\n\n".join(["甲" * 20] * (LONG_DOCUMENT_MAX_SEGMENTS + 1)),
+])
+def test_detect_rejects_long_document_over_work_budget(monkeypatch, text):
+    def unexpected_score(*_):
+        pytest.fail("Work budget must be checked before model inference")
+
+    monkeypatch.setitem(hub.loaded, "zh", True)
+    monkeypatch.setattr(hub, "score", unexpected_score)
+    r = TestClient(app).post("/api/detect", json={"lang": "zh", "text": text})
+    assert r.status_code == 400
+    assert r.json()["error"] == "too_long"
 
 
 def test_preview_extracts_file_without_model():
