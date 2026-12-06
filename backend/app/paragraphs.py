@@ -33,8 +33,20 @@ def _chunk_chars(text: str, limit: int) -> list[tuple[str, bool]]:
     ]
 
 
-def _clean_with_joins(parts: list[tuple[str, bool]]) -> list[tuple[str, bool]]:
-    return [(part.strip(), joined) for part, joined in parts if len(part.strip()) >= MIN_SEGMENT_CHARS]
+def _clean_with_joins(
+    parts: list[tuple[str, bool]], ignored: list[dict[str, str]] | None = None,
+) -> list[tuple[str, bool]]:
+    cleaned = []
+    skipped = False
+    for part, joined in parts:
+        part = part.strip()
+        if len(part) >= MIN_SEGMENT_CHARS:
+            cleaned.append((part, joined and not skipped))
+            skipped = False
+        elif part and ignored is not None:
+            ignored.append({"text": part, "reason": "过短"})
+            skipped = True
+    return cleaned
 
 
 def _pack_sentences(text: str, limit: int, *, preserve_spacing: bool) -> list[tuple[str, bool]]:
@@ -58,7 +70,7 @@ def _pack_sentences(text: str, limit: int, *, preserve_spacing: bool) -> list[tu
             out.append((ch, False))
         else:
             out.extend(_chunk_chars(ch, limit))
-    return _clean_with_joins(out)
+    return out if preserve_spacing else _clean_with_joins(out)
 
 
 def split_paragraphs(
@@ -75,6 +87,7 @@ def split_paragraphs_with_joins(
     natural_paragraphs: tuple[str, ...] | None = None,
     *,
     preserve_spacing: bool = False,
+    ignored: list[dict[str, str]] | None = None,
 ) -> list[tuple[str, bool]]:
     limit = _limit(lang)
     if natural_paragraphs:
@@ -85,7 +98,11 @@ def split_paragraphs_with_joins(
             parts = _clean([text])
 
     if len(parts) == 1 and len(parts[0]) > limit:
-        parts = _clean(parts[0].split("\n"))
+        lines = parts[0].split("\n")
+        if ignored is None:
+            parts = _clean(lines)
+        elif any(len(line.strip()) >= MIN_SEGMENT_CHARS for line in lines):
+            parts = [line.strip() for line in lines if line.strip()]
 
     expanded: list[tuple[str, bool]] = []
     for p in parts:
@@ -94,7 +111,7 @@ def split_paragraphs_with_joins(
             expanded.extend(packed if packed else _chunk_chars(p, limit))
         else:
             expanded.append((p, False))
-    expanded = _clean_with_joins(expanded)
+    expanded = _clean_with_joins(expanded, ignored)
     if not expanded:
         raise DetectError("too_short")
     return expanded

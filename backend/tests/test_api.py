@@ -62,6 +62,19 @@ def test_long_english_paragraph_preserves_sentence_boundaries(monkeypatch):
     assert split_sentences(parts[0]["text"])[:2] == [first, second]
 
 
+def test_long_document_reports_excluded_short_tail(monkeypatch):
+    body = "甲" * 10400
+    tail = "未完的结尾"
+    monkeypatch.setitem(hub.loaded, "zh", True)
+    monkeypatch.setattr(hub, "score", lambda *_: 0.1)
+    r = TestClient(app).post("/api/detect", json={"lang": "zh", "text": body + tail})
+    assert r.status_code == 200
+    result = r.json()
+    assert result["document_length"] == len(body + tail)
+    assert result["char_count"] == len(body)
+    assert result["ignored"] == [{"text": tail, "reason": "过短"}]
+
+
 @pytest.mark.parametrize(("lang", "text", "length", "threshold"), [
     ("zh", "甲" * 10500, 10500, 10000),
     ("en", "word " * 8200, 8200, 8000),

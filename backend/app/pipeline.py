@@ -64,6 +64,7 @@ def run_detect(
     check_language(scored_text, lang)
     sections = split_paragraphs_with_joins(
         scored_text, lang, scored_natural, preserve_spacing=long_document is not None,
+        ignored=ignored if long_document is not None else None,
     )
     if long_document is not None and len(sections) > LONG_DOCUMENT_MAX_SEGMENTS:
         raise DetectError("too_long")
