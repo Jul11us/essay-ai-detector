@@ -137,6 +137,18 @@ describe("DraftProcessTracker", () => {
     expect(tracker.assess(revised)?.kind).toBe("paste_dominant");
   });
 
+  it.each([
+    ["first", "Original opening. " + block, "Initial overview. " + block],
+    ["last", block + " Our closing statement", block + " Our concluding remarks"],
+  ])("counts a typed replacement at the %s paste boundary and clears it when reverted", (_, original, revised) => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, original);
+    tracker.change(original, revised, "insertText");
+    expect(tracker.assess(revised)?.kind).toBe("paste_reworded");
+    tracker.change(revised, original, "insertText");
+    expect(tracker.assess(original)).toEqual({ kind: "paste_dominant", percent: 100 });
+  });
+
   it("uses the newer paste when it replaces the original pasted text", () => {
     const tracker = new DraftProcessTracker();
     paste(tracker, block);

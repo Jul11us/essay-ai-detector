@@ -134,8 +134,7 @@ export class DraftProcessTracker {
       } else if (start < block.end) {
         if (start < block.start || oldEnd > block.end) this.block = undefined;
         else {
-          const atBoundary = start === block.start || oldEnd === block.end;
-          block.exclusions = updateExclusions(block.exclusions, before, start, oldEnd, delta, !!inlinePaste || atBoundary);
+          block.exclusions = updateExclusions(block.exclusions, before, start, oldEnd, delta, !!inlinePaste);
           block.end += delta;
         }
       }
