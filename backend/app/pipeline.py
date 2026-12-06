@@ -9,7 +9,7 @@ from app.errors import DISCLAIMER, DetectError
 from app.explain import basis, reading, review_outlook
 from app.extract import ExtractedText, extract_from_bytes
 from app.language import check_language
-from app.length import EN_MAX_WORDS, LONG_DOCUMENT_MAX_SEGMENTS, SENTENCE_REVIEW_MAX_CHARS, ZH_MAX_CHARS, check_length, count_chars
+from app.length import EN_MAX_WORDS, LONG_DOCUMENT_MAX_SEGMENTS, SENTENCE_REVIEW_MAX_CHARS, ZH_MAX_CHARS, check_length, count_chars, count_words
 from app.learner_verdict import guard_verdict
 from app.markers import find_markers
 from app.model_artifacts import MODEL_IDS
@@ -68,7 +68,8 @@ def run_detect(
     )
     if long_document is not None and len(sections) > LONG_DOCUMENT_MAX_SEGMENTS:
         raise DetectError("too_long")
-    parts = [part for part, _ in sections]
+    parts = [section.text for section in sections]
+    measure_length = count_chars if lang == "zh" else count_words
     try:
         probs = [float(score_fn(p, lang)) for p in parts]
     except DetectError:
@@ -126,7 +127,8 @@ def run_detect(
                 "index": p.index,
                 "excerpt": p.excerpt,
                 "text": parts[p.index],
-                "joins_previous": sections[p.index][1],
+                "joins_previous": sections[p.index].joins_previous,
+                "source_length": measure_length(sections[p.index].source),
                 "score": p.score,
                 "verdict": p.verdict,
                 "char_count": p.char_count,

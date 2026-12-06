@@ -258,7 +258,7 @@ export function useDetector() {
         return isDetectErr(data) ? data.message : "这一段没有返回分数。";
       }
       if (data.model_id !== doc.model_id || (doc.model_revision && data.model_revision && doc.model_revision !== data.model_revision)) return "检测模型版本已变化，请重新检测整篇，再继续修改与对比。当前结果已保留。";
-      let next = replaceParagraph(doc, index, data);
+      let next = replaceParagraph(doc, index, data, draft);
       try {
         const explained = await fetchExplain({
           lang: doc.lang,

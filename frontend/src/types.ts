@@ -41,6 +41,8 @@ export type ParagraphHit = {
   /** 这一评分单元的全文。单段重测和逐句定位都用它，摘录只留给复制结果。 */
   text?: string;
   joins_previous?: boolean;
+  /** 原正文中对应这一打分单元的长度，按后端整篇长度规则计算。 */
+  source_length?: number;
   score: number;
   verdict: Verdict;
   /** 去空白后的字符数，也就是该段在全文里的权重。 */

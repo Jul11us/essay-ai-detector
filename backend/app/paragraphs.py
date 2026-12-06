@@ -1,4 +1,5 @@
 import re
+from typing import NamedTuple
 
 from app.errors import DetectError
 
@@ -18,6 +19,12 @@ SEGMENT_CHARS: dict[str, int] = {"zh": 800, "en": 1200}
 MIN_SEGMENT_CHARS = 20
 
 
+class ScoringSegment(NamedTuple):
+    text: str
+    joins_previous: bool
+    source: str
+
+
 def _limit(lang: str) -> int:
     return SEGMENT_CHARS[lang]
 
@@ -26,22 +33,24 @@ def _clean(parts: list[str]) -> list[str]:
     return [p.strip() for p in parts if p.strip() and len(p.strip()) >= MIN_SEGMENT_CHARS]
 
 
-def _chunk_chars(text: str, limit: int) -> list[tuple[str, bool]]:
-    return [
-        (text[i : i + limit], i > 0 and not (text[i - 1].isspace() or text[i].isspace()))
-        for i in range(0, len(text), limit)
-    ]
+def _chunk_chars(text: str, limit: int) -> list[ScoringSegment]:
+    chunks = []
+    for i in range(0, len(text), limit):
+        part = text[i : i + limit]
+        joined = i > 0 and not (text[i - 1].isspace() or text[i].isspace())
+        chunks.append(ScoringSegment(part, joined, part))
+    return chunks
 
 
 def _clean_with_joins(
-    parts: list[tuple[str, bool]], ignored: list[dict[str, str]] | None = None,
-) -> list[tuple[str, bool]]:
+    parts: list[ScoringSegment], ignored: list[dict[str, str]] | None = None,
+) -> list[ScoringSegment]:
     cleaned = []
     skipped = False
-    for part, joined in parts:
+    for part, joined, source in parts:
         part = part.strip()
         if len(part) >= MIN_SEGMENT_CHARS:
-            cleaned.append((part, joined and not skipped))
+            cleaned.append(ScoringSegment(part, joined and not skipped, source))
             skipped = False
         elif part and ignored is not None:
             ignored.append({"text": part, "reason": "过短"})
@@ -49,27 +58,30 @@ def _clean_with_joins(
     return cleaned
 
 
-def _pack_sentences(text: str, limit: int, *, preserve_spacing: bool) -> list[tuple[str, bool]]:
-    bits = [b if preserve_spacing else b.strip() for b in _SENTENCE.split(text) if b.strip()]
+def _pack_sentences(text: str, limit: int, *, preserve_spacing: bool) -> list[ScoringSegment]:
+    bits = [b for b in _SENTENCE.split(text) if b.strip()]
     if not bits:
         return _chunk_chars(text, limit)
-    chunks: list[str] = []
+    out: list[ScoringSegment] = []
     buf = ""
-    for bit in bits:
-        trial = buf + bit if buf else bit
+    source = ""
+
+    def flush():
+        if len(buf) <= limit:
+            out.append(ScoringSegment(buf, False, source))
+        else:
+            out.extend(_chunk_chars(buf, limit))
+
+    for raw in bits:
+        bit = raw if preserve_spacing else raw.strip()
+        trial = buf + bit
         if buf and len(trial) > limit:
-            chunks.append(buf)
-            buf = bit
-        else:
-            buf = trial
+            flush()
+            buf, source = "", ""
+        buf += bit
+        source += raw
     if buf:
-        chunks.append(buf)
-    out: list[tuple[str, bool]] = []
-    for ch in chunks:
-        if len(ch) <= limit:
-            out.append((ch, False))
-        else:
-            out.extend(_chunk_chars(ch, limit))
+        flush()
     return out if preserve_spacing else _clean_with_joins(out)
 
 
@@ -78,7 +90,7 @@ def split_paragraphs(
     lang: str,
     natural_paragraphs: tuple[str, ...] | None = None,
 ) -> list[str]:
-    return [part for part, _ in split_paragraphs_with_joins(text, lang, natural_paragraphs)]
+    return [segment.text for segment in split_paragraphs_with_joins(text, lang, natural_paragraphs)]
 
 
 def split_paragraphs_with_joins(
@@ -88,7 +100,7 @@ def split_paragraphs_with_joins(
     *,
     preserve_spacing: bool = False,
     ignored: list[dict[str, str]] | None = None,
-) -> list[tuple[str, bool]]:
+) -> list[ScoringSegment]:
     limit = _limit(lang)
     if natural_paragraphs:
         parts = _clean(list(natural_paragraphs))
@@ -104,13 +116,13 @@ def split_paragraphs_with_joins(
         elif any(len(line.strip()) >= MIN_SEGMENT_CHARS for line in lines):
             parts = [line.strip() for line in lines if line.strip()]
 
-    expanded: list[tuple[str, bool]] = []
+    expanded: list[ScoringSegment] = []
     for p in parts:
         if len(p) > limit:
             packed = _pack_sentences(p, limit, preserve_spacing=preserve_spacing)
             expanded.extend(packed if packed else _chunk_chars(p, limit))
         else:
-            expanded.append((p, False))
+            expanded.append(ScoringSegment(p, False, p))
     expanded = _clean_with_joins(expanded, ignored)
     if not expanded:
         raise DetectError("too_short")

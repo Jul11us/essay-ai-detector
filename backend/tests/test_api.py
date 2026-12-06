@@ -283,6 +283,21 @@ def test_paragraph_scope_accepts_a_single_block():
     assert accepted.json()["paragraphs"][0]["score"] == 0.2
 
 
+@pytest.mark.parametrize(("lang", "text", "length", "segment_lengths"), [
+    ("en", "red fish. " * 135, 270, [266]),
+    ("zh", "甲" * 800 + "短结尾", 803, [800]),
+])
+def test_paragraph_recheck_reports_length_before_scoring_segmentation(
+    monkeypatch, lang, text, length, segment_lengths,
+):
+    monkeypatch.setitem(hub.loaded, lang, True)
+    r = TestClient(app).post("/api/detect", json={"lang": lang, "text": text, "scope": "paragraph"})
+    assert r.status_code == 200
+    result = r.json()
+    assert result["document_length"] == length
+    assert [p["source_length"] for p in result["paragraphs"]] == segment_lengths
+
+
 def test_not_ready():
     hub.loaded = {"zh": False, "en": False}
     hub.phase = "downloading"
