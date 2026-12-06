@@ -81,32 +81,35 @@ export class DraftProcessTracker {
     if (before !== this.latest) this.block = undefined;
     this.latest = after;
 
-    if (inputType === "insertFromPaste" && pending?.before === before) {
-      const { start, end, pasted } = pending;
-      if (after === before.slice(0, start) + pasted + before.slice(end) && countChars(pasted) >= minPaste) {
-        this.block = { original: pasted, start, end: start + pasted.length };
-        return;
-      }
-    }
-    const block = this.block;
-    if (!block || before === after) return;
-    if (!/^(insertText|insertCompositionText|insertReplacementText|delete\w+)$/.test(inputType)) {
+    const clipboard = inputType === "insertFromPaste" && pending?.before === before
+      && after === before.slice(0, pending.start) + pending.pasted + before.slice(pending.end) ? pending : undefined;
+    if (!clipboard && !/^(insertText|insertCompositionText|insertReplacementText|delete\w+)$/.test(inputType)) {
       this.block = undefined;
       return;
     }
-    let start = 0;
-    let oldEnd = before.length, newEnd = after.length;
-    while (start < oldEnd && start < newEnd && before[start] === after[start]) start++;
-    while (oldEnd > start && newEnd > start && before[oldEnd - 1] === after[newEnd - 1]) {
-      oldEnd--; newEnd--;
+    const block = this.block;
+    if (block && before !== after) {
+      let start = clipboard?.start ?? 0;
+      let oldEnd = clipboard?.end ?? before.length;
+      let newEnd = clipboard ? clipboard.start + clipboard.pasted.length : after.length;
+      if (!clipboard) {
+        while (start < oldEnd && start < newEnd && before[start] === after[start]) start++;
+        while (oldEnd > start && newEnd > start && before[oldEnd - 1] === after[newEnd - 1]) {
+          oldEnd--; newEnd--;
+        }
+      }
+      const delta = newEnd - oldEnd;
+      if (oldEnd <= block.start) {
+        block.start += delta;
+        block.end += delta;
+      } else if (start < block.end) {
+        const replacedByPaste = clipboard && start === block.start && oldEnd === block.end;
+        if (replacedByPaste || start < block.start || oldEnd > block.end) this.block = undefined;
+        else block.end += delta;
+      }
     }
-    const delta = newEnd - oldEnd;
-    if (oldEnd <= block.start) {
-      block.start += delta;
-      block.end += delta;
-    } else if (start < block.end) {
-      if (start < block.start || oldEnd > block.end) this.block = undefined;
-      else block.end += delta;
+    if (clipboard && countChars(clipboard.pasted) >= minPaste && !this.assess(after)) {
+      this.block = { original: clipboard.pasted, start: clipboard.start, end: clipboard.start + clipboard.pasted.length };
     }
   }
 

@@ -75,6 +75,27 @@ describe("DraftProcessTracker", () => {
     tracker.change("", before, "insertText");
     expect(tracker.assess(paste(tracker, block, before))).toBeUndefined();
   });
+
+  it.each([
+    "\n\nCitation (Park Report, 2024).",
+    "\n\n" + "A citation that occupies less space than the essay. ".repeat(6),
+  ])("keeps a still-dominant essay when a later paste appends a citation (%#)", (citation) => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, block);
+    const revised = block.replace("original report", "earlier survey");
+    tracker.change(block, revised, "insertText");
+    const originalShare = tracker.assess(revised)?.percent;
+    const appended = paste(tracker, citation, revised);
+    expect(tracker.assess(appended)?.kind).toBe("paste_reworded");
+    expect(tracker.assess(appended)?.percent).toBeLessThan(originalShare!);
+  });
+
+  it("uses the newer paste when it replaces the original pasted text", () => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, block);
+    const replacement = paste(tracker, block.replace("original report", "earlier survey"), block, 0, block.length);
+    expect(tracker.assess(replacement)).toEqual({ kind: "paste_dominant", percent: 100 });
+  });
 });
 
 it("adds only advisory metadata to bilingual results, retaining the other section and its verdict", () => {
