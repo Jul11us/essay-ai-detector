@@ -142,7 +142,14 @@ function reviewOutlook(result: {
   };
 }
 
-function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
+function paragraphLength(lang: DetectOk["lang"], paragraphs: ParagraphHit[]): number {
+  if (lang === "zh") return paragraphs.reduce((sum, p) => sum + p.char_count, 0);
+  const text = paragraphs.map((p) => (p.joins_previous ? "" : " ") + (p.text || p.excerpt)).join("");
+  // eslint-disable-next-line no-control-regex -- Match Python's str.split whitespace.
+  return text.match(/[^\p{White_Space}\u001c-\u001f]+/gu)?.length ?? 0;
+}
+
+function applyStats(doc: DetectOk, paragraphs: ParagraphHit[], documentLength: number): DetectOk {
   const total = paragraphs.reduce((sum, p) => sum + p.char_count, 0);
   let calibration: CalibrationInfo | undefined = doc.calibration;
   const extent = calibration?.applicability?.char_count;
@@ -151,9 +158,17 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
       note: "修改后文本长度超出校准样本范围；当前使用默认展示门槛。段落和句子着色尚未校准。" };
   }
   const stats = reaggregate(paragraphs, calibration?.applied ? calibration : undefined, doc.lang);
+  const threshold = doc.lang === "zh" ? 10000 : 8000;
+  const longDocument = documentLength > threshold ? { length: documentLength, threshold } : undefined;
   let adjustment: VerdictAdjustment | null = null;
   if (stats.verdict === "high") {
-    if (doc.lang === "zh" && calibration?.genre !== "paper" && !calibration?.applied &&
+    if (longDocument) {
+      adjustment = {
+        code: "long_document_high_guard", observed: longDocument.length, threshold: longDocument.threshold,
+        original_verdict: "high", verdict: "uncertain",
+        note: "本报告来自超出原长度范围的文档。长文档已分段评分，但整篇较高档尚未验证，保守标为不确定；原始分数和段落档位不变。",
+      };
+    } else if (doc.lang === "zh" && calibration?.genre !== "paper" && !calibration?.applied &&
       stats.confidence === "medium" && stats.score < 0.925) {
       adjustment = {
         code: "zh_medium_high_guard", observed: stats.score, threshold: 0.925,
@@ -195,6 +210,8 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
   return {
     ...doc,
     ...stats,
+    document_length: documentLength,
+    long_document: longDocument,
     calibration,
     verdict_adjustment: adjustment,
     basis,
@@ -208,23 +225,38 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[]): DetectOk {
 }
 
 /** 用单段检测的返回替换原文里的一段，并按各段字数把总分重算一遍。 */
-export function replaceParagraph(doc: DetectOk, index: number, piece: DetectOk): DetectOk {
+export function replaceParagraph(doc: DetectOk, index: number, piece: DetectOk, draft?: string): DetectOk {
   const prior = doc.paragraphs.find((p) => p.index === index);
-  const incoming = piece.paragraphs.map((p, i) => ({
-    ...p, joins_previous: i === 0 ? prior?.joins_previous : p.joins_previous, sentences: p.sentences ?? null,
-  }));
+  const replacement = draft?.trim() ?? piece.paragraphs.map((p) => p.text || p.excerpt).join("\n\n");
+  const edited = replacement !== (prior?.text || prior?.excerpt);
+  const before = doc.document_length ?? doc.long_document?.length ?? paragraphLength(doc.lang, doc.paragraphs);
+  const removed = prior?.source_length ?? paragraphLength(doc.lang, prior ? [prior] : []);
+  const inserted = piece.document_length ?? paragraphLength(doc.lang, piece.paragraphs);
+  // Assign any unscored remainder to the last segment of the replacement.
+  let remaining = edited ? inserted : removed;
+  const incoming = piece.paragraphs.map((p, i) => {
+    const sourceLength = i === piece.paragraphs.length - 1
+      ? remaining
+      : Math.min(remaining, p.source_length ?? paragraphLength(doc.lang, [p]));
+    remaining -= sourceLength;
+    return {
+      ...p,
+      joins_previous: i === 0 ? prior?.joins_previous : p.joins_previous,
+      source_length: edited || piece.paragraphs.length > 1 ? sourceLength : prior?.source_length,
+      sentences: p.sentences ?? null,
+    };
+  });
   const paragraphs = [
     ...doc.paragraphs.filter((p) => p.index < index),
     ...incoming,
     ...doc.paragraphs.filter((p) => p.index > index),
   ].map((p, i) => ({ ...p, index: i }));
-  const edited = incoming.map((p) => p.text || p.excerpt).join("\n\n") !== (prior?.text || prior?.excerpt);
   const current = { ...doc };
   if (edited) {
     delete current.paraphrase_review;
     delete current.second_opinion_score;
   }
-  const next = applyStats(current, paragraphs);
+  const next = applyStats(current, paragraphs, edited ? before + inserted - removed : before);
   if (edited && next.detection_scope && !next.detection_scope.note.includes("正文已在复核中修改")) {
     next.detection_scope = { ...next.detection_scope, note: next.detection_scope.note + " 正文已在复核中修改并重测；以上段落和字符数量记录原文件的选择范围，当前分数对应报告中的修改后正文。" };
   }
