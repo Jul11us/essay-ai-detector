@@ -6,7 +6,7 @@ import pytest
 from app.aggregate import aggregate
 from app.errors import DetectError
 from app.learner_verdict import guard_verdict
-from app.pipeline import run_detect
+from app.pipeline import run_detect, run_sentences
 
 DEFAULT = {"applied": False, "low": 0.4, "high": 0.75}
 BASE = aggregate(["a" * 400, "b" * 400], [0.85, 0.85], "en")
@@ -117,6 +117,29 @@ def test_pipeline_reuses_ui_reviews_and_preserves_scores():
         assert all(s["score"] == 0.1 for s in p["sentences"] if s["score"] is not None)
 
 
+def test_pipeline_packs_bounded_groups_and_maps_scores_to_their_paragraphs(monkeypatch):
+    monkeypatch.setattr("app.pipeline._MAX_PACKED_QUERIES", 28)
+    parts = [
+        " ".join(f"The student describes part {i}, example {j}, in the story." for j in range(6))
+        for i in range(4)
+    ]
+    batches = []
+
+    def sentence_score(text, lang):
+        return sum(map(ord, text)) % 100 / 100
+
+    def many(texts, lang):
+        batches.append(texts)
+        return [sentence_score(text, lang) for text in texts]
+
+    out = run_detect("en", "\n\n".join(parts), None, None, lambda *_: 0.9, score_many=many)
+    assert [len(batch) for batch in batches] == [24, 24]
+    for paragraph, part in zip(out["paragraphs"], parts, strict=True):
+        expected = run_sentences("en", part, sentence_score)
+        assert paragraph["sentences"] == expected["sentences"]
+        assert paragraph["sentenceNote"] == expected["note"]
+
+
 @pytest.mark.parametrize("lang,single", [("zh", False), ("en", False), ("en", True)])
 def test_guard_reading_replaces_generic_uncertain_reason(lang, single):
     text = TEXT.replace("\n\n", " ") if single else TEXT
@@ -172,3 +195,83 @@ def test_api_exposes_adjustment_and_cached_sentences(monkeypatch):
     assert data["score"] == 0.9 and data["verdict"] == "uncertain"
     assert data["verdict_adjustment"]["observed"] == 0.1
     assert all(p["sentences"] for p in data["paragraphs"])
+
+
+def test_api_reuses_exact_sentence_batches_after_paragraph_edit(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import loader, main
+
+    hub = loader.ModelHub()
+    hub.loaded["en"] = True
+    hub._models["en"] = object()
+    monkeypatch.setattr(hub, "score", lambda *_: 0.9)
+    calls = []
+
+    def forward_many(queries, lang):
+        calls.append((queries, lang))
+        return [0.1 + i / 100 for i in range(len(queries))]
+
+    monkeypatch.setattr(hub, "_forward_many", forward_many)
+    monkeypatch.setattr(main, "hub", hub)
+    client = TestClient(main.app)
+
+    def detect(text):
+        response = client.post("/api/detect", json={"lang": "en", "text": text})
+        assert response.status_code == 200
+        return response.json()
+
+    first = detect(TEXT)
+    assert len(calls) == 2
+    assert detect(TEXT) == first
+    assert len(calls) == 2
+
+    edited_text = TEXT.replace("Paragraph 1.", "Updated paragraph 1.")
+    edited = detect(edited_text)
+    assert len(calls) == 3
+    assert edited["paragraphs"][0] == first["paragraphs"][0]
+    assert edited["paragraphs"][1] != first["paragraphs"][1]
+    hub._en_sentence_scores.clear()
+    assert detect(edited_text) == edited
+    assert len(calls) == 5
+
+
+def test_api_keeps_later_sentence_batch_keys_after_an_early_paragraph_splits(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import loader, main
+
+    hub = loader.ModelHub()
+    hub.loaded["en"] = True
+    hub._models["en"] = object()
+    monkeypatch.setattr(hub, "score", lambda *_: 0.9)
+    batches = []
+
+    def forward_many(queries, lang):
+        batches.append(queries)
+        return [sum(map(ord, query)) % 100 / 100 for query in queries]
+
+    monkeypatch.setattr(hub, "_forward_many", forward_many)
+    monkeypatch.setattr(main, "hub", hub)
+    client = TestClient(main.app)
+
+    def detect(parts):
+        response = client.post("/api/detect", json={"lang": "en", "text": "\n\n".join(parts)})
+        assert response.status_code == 200
+        return response.json()
+
+    def paragraph(index):
+        return " ".join(
+            f"The student describes part {index}, example {j}, in the story." for j in range(6)
+        )
+
+    original = [paragraph(i) for i in range(5)]
+    first = detect(original)
+    assert [len(batch) for batch in batches] == [12, 24, 24]
+
+    edited = [paragraph("0A"), paragraph("0B"), *original[1:]]
+    updated = detect(edited)
+    assert [len(batch) for batch in batches] == [12, 24, 24, 24]
+    assert [p["sentences"] for p in updated["paragraphs"][2:]] == [
+        p["sentences"] for p in first["paragraphs"][1:]
+    ]
+    hub._en_sentence_scores.clear()
+    assert detect(edited) == updated

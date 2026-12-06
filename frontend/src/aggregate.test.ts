@@ -31,6 +31,146 @@ function doc(paragraphs: DetectOk["paragraphs"]): DetectOk {
 }
 
 describe("replaceParagraph", () => {
+  it.each(["en", "zh"] as const)(
+    "rechecks the %s long-document boundary after an edit grows and then shrinks a document",
+    (lang) => {
+      const threshold = lang === "en" ? 8000 : 10000;
+      const part = (index: number, count: number) => {
+        const text = lang === "en" ? "word ".repeat(count).trim() : "字".repeat(count);
+        return {
+          index,
+          text,
+          excerpt: text.slice(0, 80),
+          score: 0.99,
+          verdict: "high" as const,
+          char_count: lang === "en" ? count * 4 : count,
+          sentences: [{ text, score: 0.99, verdict: "high" as const, highlight: null }],
+        };
+      };
+      const paragraphs = Array.from({ length: 50 }, (_, i) => part(i, threshold / 50));
+      const current = { ...doc(paragraphs), lang };
+      const longer = replaceParagraph(current, 0, doc([part(0, threshold / 50 + 1)]));
+      expect(longer.verdict).toBe("uncertain");
+      expect(longer.long_document).toEqual({ length: threshold + 1, threshold });
+      expect(longer.verdict_adjustment?.code).toBe("long_document_high_guard");
+      const shorter = replaceParagraph(longer, 0, doc([paragraphs[0]]));
+      expect(shorter.verdict).toBe("high");
+      expect(shorter.long_document).toBeUndefined();
+      expect(shorter.verdict_adjustment).toBeNull();
+    },
+  );
+
+  it.each(["en", "zh"] as const)(
+    "keeps a long %s report from becoming high after a paragraph retest",
+    (lang) => {
+      const part = {
+        index: 0,
+        text: "Body.",
+        excerpt: "Body.",
+        score: 0.95,
+        verdict: "high",
+        char_count: 600,
+      } as const;
+      const current = {
+        ...doc([part, { ...part, index: 1 }]),
+        lang,
+        long_document: { length: 10500, threshold: lang === "en" ? 8000 : 10000 },
+      };
+      const next = replaceParagraph(current, 0, doc([part]));
+      expect(next).toMatchObject({
+        score: 0.95,
+        verdict: "uncertain",
+        long_document: current.long_document,
+        verdict_adjustment: {
+          code: "long_document_high_guard",
+          observed: 10500,
+          threshold: current.long_document.threshold,
+        },
+      });
+      expect(next.paragraphs[0].verdict).toBe("high");
+    },
+  );
+
+  it.each([
+    {
+      lang: "en",
+      threshold: 8000,
+      oldLength: 260,
+      newLength: 270,
+      scoredLength: 266,
+      priorText: "a b ".repeat(130).trim(),
+      draft: "red fish. ".repeat(135).trim(),
+      scoredText: "red fish.".repeat(133),
+      charCount: 1064,
+    },
+    {
+      lang: "zh",
+      threshold: 10000,
+      oldLength: 800,
+      newLength: 803,
+      scoredLength: 800,
+      priorText: "甲".repeat(800),
+      draft: "乙".repeat(800) + "短结尾",
+      scoredText: "乙".repeat(800),
+      charCount: 800,
+    },
+  ] as const)(
+    "uses pre-segmentation lengths for $lang edits",
+    ({
+      lang,
+      threshold,
+      oldLength,
+      newLength,
+      scoredLength,
+      priorText,
+      draft,
+      scoredText,
+      charCount,
+    }) => {
+      const part = {
+        index: 0,
+        text: scoredText,
+        excerpt: scoredText.slice(0, 80),
+        score: 0.99,
+        verdict: "high" as const,
+        char_count: charCount,
+        source_length: scoredLength,
+        sentences: [{ text: scoredText, score: 0.99, verdict: "high" as const, highlight: null }],
+      };
+      const prior = {
+        ...part,
+        text: priorText,
+        excerpt: priorText.slice(0, 80),
+        source_length: oldLength,
+      };
+      const before = {
+        ...doc([prior, { ...part, index: 1 }]),
+        lang,
+        document_length: threshold - 1,
+      };
+      const piece = { ...doc([part]), lang, document_length: newLength };
+      const next = replaceParagraph(before, 0, piece, draft);
+      expect(next.verdict).toBe("uncertain");
+      expect(next.long_document).toEqual({
+        length: threshold - 1 + newLength - oldLength,
+        threshold,
+      });
+      expect(next.verdict_adjustment?.code).toBe("long_document_high_guard");
+      const rescored = replaceParagraph(next, 0, piece, scoredText);
+      expect(rescored.document_length).toBe(next.document_length);
+      expect(rescored.paragraphs[0].source_length).toBe(newLength);
+      const restored = replaceParagraph(
+        rescored,
+        0,
+        { ...doc([prior]), lang, document_length: oldLength },
+        priorText,
+      );
+      expect(restored.document_length).toBe(threshold - 1);
+      expect(restored.long_document).toBeUndefined();
+      expect(restored.verdict).toBe("high");
+    },
+  );
+
   it.each([0.0001, 0.2])(
     "preserves document paraphrase review after an unchanged paragraph retest (%s)",
     (score) => {

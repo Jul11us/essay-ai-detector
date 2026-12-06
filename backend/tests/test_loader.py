@@ -144,3 +144,46 @@ def test_status_reports_loading_only_while_the_loader_thread_runs():
         hub._thread.join()
 
     assert hub.status()["loading"] is False
+
+
+def test_english_sentence_cache_keeps_order_and_evicts_least_recently_used(monkeypatch):
+    from app import loader
+
+    monkeypatch.setattr(loader, "_EN_SENTENCE_CACHE_SIZE", 2)
+    hub = ModelHub()
+    hub.loaded["en"] = True
+    hub._models["en"] = object()
+    calls = []
+
+    def forward_many(texts, lang):
+        calls.append((texts, lang))
+        return [float(len(t)) / 10 for t in texts]
+
+    monkeypatch.setattr(hub, "_forward_many", forward_many)
+    ordered, reversed_order = ["one", "four"], ["four", "one"]
+    scores = hub.score_many(ordered, "en")
+    scores[0] = 0
+    assert hub.score_many(reversed_order, "en") == [0.4, 0.3]
+    assert hub.score_many(ordered, "en") == [0.3, 0.4]
+    hub.score_many(["new"], "en")
+    assert hub.score_many(ordered, "en") == [0.3, 0.4]
+    assert hub.score_many(reversed_order, "en") == [0.4, 0.3]
+    assert calls == [(texts, "en") for texts in (ordered, reversed_order, ["new"], reversed_order)]
+
+
+def test_english_paragraph_cache_reuses_only_exact_text(monkeypatch):
+    hub = ModelHub()
+    hub.loaded = {"en": True, "zh": True}
+    calls = []
+
+    def forward(text, lang):
+        calls.append((text, lang))
+        return len(text) / 100
+
+    monkeypatch.setattr(hub, "_forward", forward)
+    assert hub.score("original", "en") == 0.08
+    assert hub.score("edited", "en") == 0.06
+    assert hub.score("original", "en") == 0.08
+    assert hub.score("original", "zh") == 0.08
+    assert hub.score("original", "zh") == 0.08
+    assert calls == [("original", "en"), ("edited", "en"), ("original", "zh"), ("original", "zh")]

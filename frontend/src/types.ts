@@ -3,7 +3,7 @@ export type ScoreLang = "zh" | "en";
 export type Verdict = "low" | "uncertain" | "high";
 export type Confidence = "low" | "medium" | "high";
 export type VerdictAdjustment = {
-  code: "zh_medium_high_guard" | "en_sentence_median_guard";
+  code: "zh_medium_high_guard" | "en_sentence_median_guard" | "long_document_high_guard";
   observed: number | null;
   threshold: number;
   original_verdict: "high";
@@ -54,6 +54,8 @@ export type ParagraphHit = {
   /** 这一评分单元的全文。单段重测和逐句定位都用它，摘录只留给复制结果。 */
   text?: string;
   joins_previous?: boolean;
+  /** 原正文中对应这一打分单元的长度，按后端整篇长度规则计算。 */
+  source_length?: number;
   score: number;
   verdict: Verdict;
   /** 去空白后的字符数，也就是该段在全文里的权重。 */
@@ -78,6 +80,8 @@ export type DetectOk = {
   model_id: string;
   model_revision?: string | null;
   calibration?: CalibrationInfo;
+  document_length?: number;
+  long_document?: { length: number; threshold: number };
   verdict_adjustment?: VerdictAdjustment | null;
   lang: ScoreLang;
   explanation: string;

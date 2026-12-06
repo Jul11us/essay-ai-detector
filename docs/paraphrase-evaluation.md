@@ -102,3 +102,77 @@ OpenAI 权重约 501 MB；双线程 CPU、batch=1、50 份均衡调参摘要热�
 启用方式见[本地开发说明](local-development.md#可选英文第二模型复核默认关闭)。开关默认关闭；缺模型或加载失败不影响主模型就绪，检测响应保持原样。只作用于英文整篇检测，不作用于中英分开、段落或逐句接口。成功运行才附加 `second_opinion_score` 与 `paraphrase_review`，升级时解释明确说明是第二模型建议人工复核，不是生成证据。默认准确率基线、黄金值和 CI 下载均不改变。
 
 默认开启之前仍需全新、未用于候选筛选的学习者/中学生独立留出集，覆盖更多写作来源与生成器，验证跨设备数值稳定性和长文截断，并确认新增人写不确定的产品代价可接受。旧报告集已被多轮查看，不能当作全新外部验证。
+
+## 新候选：Desklib 与 tropa-mini
+
+这一轮衡量的是：**在现有可选 OpenAI 复核之后，能否找回更多仍被判 low 的回译文本，而不让任何一份人写稿新增复核？** 仍只考虑 `low → uncertain`，不跳过现有 English high 的充分度和逐句保护，也不把不确定计为较高。开发和留出各自包含英语学习者及中学生作文；门槛在开发集冻结后才给留出集打分。两种候选都只读与现有复核相同的生产预处理正文。
+
+| 候选 | 固定修订 | 许可、训练来源及推理 |
+| --- | --- | --- |
+| [Desklib](https://huggingface.co/desklib/ai-text-detector-v1.01/tree/5fdea974cd4287c61674951ec78803aa274e2fb7) | `5fdea974cd4287c61674951ec78803aa274e2fb7` | 模型卡声明 MIT，基于 MIT DeBERTa-v3-large，列出 RAID；完整训练样本未知。按模型卡对前 768 token 做掩码均值池化，再取单分类 logit 的 sigmoid。模型卡示例门槛 .5。 |
+| [tropa-mini](https://huggingface.co/wasitaigeneratedcom/tropa-mini-ai-text-detector/tree/10fecd0856ed65ddfe92b88416b0a1e1350d8fb8) | `10fecd0856ed65ddfe92b88416b0a1e1350d8fb8` | 模型卡声明 Apache-2.0，NOTICE 保留 Desklib/微软 MIT 归属；再训练数据未逐项披露。取前 768 token 的掩码均值池化、`1 − softmax(human)`；比较模型卡四舍五入的 .976 门槛。未评估模型卡建议的长文分块。 |
+
+两个约 1.7 GB 的模型使用固定 safetensors 权重、本机 CPU 推理，不启用远程模型代码，不向外发送文本。模型卡和发布时间都不能证明这些评测文本未见于训练。
+
+开发集使用 DetectRL arXiv train；测试使用同一修订的 arXiv test，排除本页前两轮 760 份语料中出现的 DetectRL 文本。同一原论文无法跨 split 链接（上游没有原文 ID），不是作者级隔离。ELLIPSE 分别取同一固定修订的官方 train 和解压后的官方 test，按题目跨部分隔离；PERSUADE 明确非 ELL 的 6–12 年级作文同样按题目分开，与 ELLIPSE 共享题目时保持同侧。非 ELL 不代表已核实母语。Ghostbuster 留出按作文 ID 排除旧报告的 120 份人写稿。所有入选文本跨部分规范化去重；跨部分五词片段 Jaccard 最大值为 .0385。不将这次 PERSUADE 选样声称为与以往其他功能研究完全无重合。
+
+开发集只在固定网格 `.01, .02, …, .99, .995, .999, .9999` 上选门槛。要求新增人写 `uncertain` 为零，且至少额外找回一份回译 AI；先尽量多找回回译，再比较所有 AI，平手用较严格门槛。若没有合格门槛，记录为未冻结；作者给出的门槛仅作为预先指定的诊断，不可用于代替冻结结果。不允许用留出数据调高门槛后再宣称通过。两种基线均基于当前英文 document pipeline（含句中位数保护），第二列基线另启用当前 OpenAI 复核。
+
+### 开发集结果（358 份）
+
+Desklib 冻结门槛为 **.95**，在现有可选复核之上找回 **1/7** 仍为 low 的回译和 **1/2** 仍为 low 的 DIPPER，250 份人写稿无新增复核。tropa-mini 未找到合格门槛：模型卡 .976 门槛没找回任何回译，反而新增 3 份 Ghostbuster 人写复核。Desklib 模型卡 .5 门槛同样只找回 1 份回译，却新增 10 份人写复核（ELLIPSE/PERSUADE/Ghostbuster/DetectRL 人写分别 3/1/4/2）。
+
+各格依次为 **low / uncertain / high**。非 low 表示“进入较高档位或需要人工复核”，不等于确认为 AI。
+
+| 开发组别 | n | Vanguard | + OpenAI | + OpenAI 后用 Desklib .95 兜底 |
+| --- | ---: | --- | --- | --- |
+| AI 回译 | 48 | 31/11/6 | 7/35/6 | 6/36/6 |
+| AI DIPPER | 20 | 4/8/8 | 2/10/8 | 1/11/8 |
+| AI polish | 20 | 1/1/18 | 1/1/18 | 1/1/18 |
+| 其他 AI | 20 | 2/0/18 | 1/1/18 | 1/1/18 |
+| ELLIPSE 人写 | 80 | 71/8/1 | 68/11/1 | 68/11/1 |
+| PERSUADE 人写 | 80 | 61/18/1 | 60/19/1 | 60/19/1 |
+| Ghostbuster 人写 | 40 | 39/1/0 | 33/7/0 | 33/7/0 |
+| DetectRL 人写 | 50 | 47/3/0 | 47/3/0 | 47/3/0 |
+
+### 独立留出结果（558 份）：不接入
+
+| 留出组别 | n | Vanguard | + OpenAI | + OpenAI 后用 Desklib .95 兜底 |
+| --- | ---: | --- | --- | --- |
+| AI 回译 | 94 | 64/22/8 | 10/76/8 | 9/77/8 |
+| AI DIPPER | 32 | 5/5/22 | 3/7/22 | 2/8/22 |
+| AI polish | 32 | 0/1/31 | 0/1/31 | 0/1/31 |
+| 其他 AI | 40 | 1/4/35 | 1/4/35 | 0/5/35 |
+| ELLIPSE 人写 | 120 | 106/12/2 | 103/15/2 | 103/15/2 |
+| PERSUADE 人写 | 80 | 66/13/1 | 65/14/1 | 65/14/1 |
+| Ghostbuster 人写 | 80 | 78/2/0 | 66/14/0 | 65/15/0 |
+| DetectRL 人写 | 80 | 76/4/0 | 75/5/0 | 75/5/0 |
+
+现有 OpenAI 可选复核已使回译的非 low 检出从 **30/94（31.9%）提升到 84/94（89.4%）**，但也新增 17 份人写不确定（ELLIPSE/PERSUADE/Ghostbuster/DetectRL 为 3/1/12/1）。再加 Desklib .95，回译非 low 仅增至 **85/94（90.4%）**：找回 1 份回译、1 份 DIPPER 和 1 份其他 AI，但也让 1 份 Ghostbuster 人写稿新增复核；ELLIPSE、PERSUADE、DetectRL 不新增人写不确定。逐文核对 360 份人写稿，四个来源均新增 **0** 份 high（原有 high 为 2/1/0/0），所有 AI high 也不变；这种只升 uncertain 的规则本就不会产生 high。未通过预先设定的人写复核条件，增益也不足以引入第三个模型，**不接入 Desklib**。
+
+仅作诊断的模型卡门槛：Desklib .5 找回 6 份回译，但新增人写复核 10 份（1/1/7/1）；tropa-mini .976 找回 0 份回译，新增人写复核 6 份（0/2/4/0）。**不接入 tropa-mini**，不重新调参，不改变默认 detector、既有复核开关或准确率基线。
+
+两部分全部样本的评分正文均不少于 400 字符。Vanguard 英文逐句保护分别下调 1/6 份开发/留出回译（开发和留出 DIPPER 各 5/1 份，polish 各 1 份，其他 AI 各 0/3 份），与低分复核无关。留出集实际运行候选的 323 份稿中，27 份在 768 token 截断（ELLIPSE 9、PERSUADE 4、Ghostbuster 14；无 DetectRL 被截断）。双模型在 4 vCPU 主机上同时运行、各两线程、batch=1 时，留出推理中位数/P95 为 Desklib **2.03/5.83 秒**、tropa-mini **2.02/5.84 秒**，包括分词、不含加载，不是独占 CPU 或 HTTP 请求耗时。
+
+### 复现
+
+本地脚本只把文本、逐文分数及汇总写到 git 忽略目录。先用 `experiments/download_model.py`（分别不带参数和带 `--en-review`）安装生产模型；将上表固定修订的模型文件下载到 `experiments/models/desklib`、`experiments/models/tropa-mini`。可用 `hf download <repo> --revision <revision> --local-dir <path> --include '*.json' 'model.safetensors' 'spm.model'`。将以下固定来源保存到 `experiments/benchmark-private/paraphrase-v3/raw/`：
+
+- [ELLIPSE 固定修订](https://github.com/scrosseye/ELLIPSE-Corpus/tree/710963bbf1acf23a28e40643d9f937d06f047dd4)：训练 CSV 存为 `ellipse_train.csv`；上游 test zip 用仓库 README 的密码解压，保留 `ELLIPSE_Final_github_test.csv`。
+- [DetectRL 固定修订](https://github.com/NLP2CT/DetectRL/tree/3472f0ae3cc81133c821e901f6d5c8f79c60dd23/Benchmark/Benchmark_Data/Multi_Domain)：`multi_domains_arxiv_{train,test}.json` 存为 `detectrl_arxiv_{train,test}.json`。
+- [PERSUADE 官方 CSV](https://drive.usercontent.google.com/download?id=13phHyDzIsb0MHyJr6q-B-qIa9P2tM135&export=download&confirm=t)：保留 `persuade_2.0_human_scores_demo_id_github_train.csv`。
+- [Ghostbuster 固定版本 tar.gz](https://codeload.github.com/vivek3141/ghostbuster-data/tar.gz/86ebd72590556a81622986fab736ab9227a948af)：存到 `raw/` 上一级的 `ghostbuster.tar.gz`。
+
+所有来源及候选权重的校验和均在脚本中固定。用后端 Python 环境在仓库根目录按以下顺序执行：
+
+```sh
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+python scripts/evaluate_paraphrase.py prepare
+for split in dev test; do
+  for model in baseline desklib tropa-mini; do
+    python scripts/evaluate_paraphrase.py score "$split" "$model" || exit 1
+  done
+  if [ "$split" = dev ]; then python scripts/evaluate_paraphrase.py freeze || exit 1; fi
+done
+python scripts/evaluate_paraphrase.py report > experiments/benchmark-private/paraphrase-v3/report.json
+```
