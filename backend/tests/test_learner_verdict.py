@@ -6,7 +6,7 @@ import pytest
 from app.aggregate import aggregate
 from app.errors import DetectError
 from app.learner_verdict import guard_verdict
-from app.pipeline import run_detect
+from app.pipeline import run_detect, run_sentences
 
 DEFAULT = {"applied": False, "low": .4, "high": .75}
 BASE = aggregate(["a" * 400, "b" * 400], [.85, .85], "en")
@@ -80,6 +80,29 @@ def test_pipeline_reuses_ui_reviews_and_preserves_scores():
     for p in result["paragraphs"]:
         assert p["score"] == .85 and p["verdict"] == "high"
         assert all(s["score"] == .1 for s in p["sentences"] if s["score"] is not None)
+
+
+def test_pipeline_packs_bounded_groups_and_maps_scores_to_their_paragraphs(monkeypatch):
+    monkeypatch.setattr("app.pipeline._MAX_PACKED_QUERIES", 28)
+    parts = [
+        " ".join(f"The student describes part {i}, example {j}, in the story." for j in range(6))
+        for i in range(4)
+    ]
+    batches = []
+
+    def sentence_score(text, lang):
+        return sum(map(ord, text)) % 100 / 100
+
+    def many(texts, lang):
+        batches.append(texts)
+        return [sentence_score(text, lang) for text in texts]
+
+    out = run_detect("en", "\n\n".join(parts), None, None, lambda *_: .9, score_many=many)
+    assert [len(batch) for batch in batches] == [24, 24]
+    for paragraph, part in zip(out["paragraphs"], parts, strict=True):
+        expected = run_sentences("en", part, sentence_score)
+        assert paragraph["sentences"] == expected["sentences"]
+        assert paragraph["sentenceNote"] == expected["note"]
 
 
 @pytest.mark.parametrize("lang,single", [("zh", False), ("en", False), ("en", True)])

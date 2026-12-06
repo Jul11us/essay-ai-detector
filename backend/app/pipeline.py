@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from math import isfinite
+from typing import NamedTuple
 
-from app.aggregate import aggregate
+from app.aggregate import aggregate, paragraph_verdict
 from app.calibration import resolve_calibration
 from app.errors import DISCLAIMER, DetectError
 from app.explain import basis, reading, review_outlook
@@ -16,9 +17,12 @@ from app.model_artifacts import MODEL_IDS
 from app.paragraphs import prepare_scoring_text, split_paragraphs_with_joins
 from app.rhythm import measure_rhythm
 from app.second_opinion import REVIEW_THRESHOLD
+from app.sentences import MAX_SENTENCES, MIN_SENTENCE_CHARS, highlight_level, split_sentences
 
 ScoreFn = Callable[[str, str], float]
 ScoreManyFn = Callable[[list[str], str], list[float]]
+_MIN_PACKED_QUERIES = 16
+_MAX_PACKED_QUERIES = 128
 
 
 def require_lang(lang: object) -> str:
@@ -80,7 +84,10 @@ def run_detect(
     def sentence_reviews() -> list[dict]:
         nonlocal reviews
         if reviews is None:
-            reviews = [run_sentences(lang, p, score_fn, score_many=score_many) for p in parts]
+            if lang == "en" and score_many is not None and len(parts) > 1:
+                reviews = _run_document_sentences(parts, score_fn, score_many)
+            else:
+                reviews = [run_sentences(lang, p, score_fn, score_many=score_many) for p in parts]
         return reviews
 
     agg, adjustment = guard_verdict(agg, lang, calibration, genre, sentence_reviews)
@@ -162,25 +169,14 @@ def _context_window(pieces: list[str], i: int, lang: str) -> str:
     return joiner.join(pieces[max(0, i - 1) : i + 2])
 
 
-def run_sentences(
-    lang: str,
-    text: str | None,
-    score_fn: ScoreFn,
-    score_many: ScoreManyFn | None = None,
-) -> dict:
-    """给一段做逐句打分。不走整篇的最短长度，方便学生改完一句就看。
+class _SentencePlan(NamedTuple):
+    pieces: list[str]
+    queries: list[str]
+    pairs: dict[int, tuple[int, int]]
+    capped: bool
 
-    每句打两次：单独一句，以及连同前后各一句，取较低的那个。`score_many`
-    一次把整段的句子成批送进模型；没给就退回逐条调用 `score_fn`。
-    """
-    from app.aggregate import paragraph_verdict
-    from app.sentences import (
-        MAX_SENTENCES,
-        MIN_SENTENCE_CHARS,
-        highlight_level,
-        split_sentences,
-    )
 
+def _plan_sentences(lang: str, text: str | None) -> _SentencePlan:
     if lang not in {"zh", "en"}:
         raise DetectError("lang_required")
     raw = (text or "").strip()
@@ -210,6 +206,12 @@ def run_sentences(
             ids.append(slot[key])
         pairs[i] = (ids[0], ids[1])
 
+    return _SentencePlan(pieces, queries, pairs, capped)
+
+
+def _score_sentence_queries(
+    queries: list[str], lang: str, score_fn: ScoreFn, score_many: ScoreManyFn | None
+) -> list[float]:
     try:
         if score_many is not None:
             probs = [float(x) for x in score_many(queries, lang)]
@@ -221,7 +223,11 @@ def run_sentences(
         raise DetectError("infer_failed") from exc
     if len(probs) != len(queries):
         raise DetectError("infer_failed")
+    return probs
 
+
+def _render_sentences(lang: str, plan: _SentencePlan, probs: list[float]) -> dict:
+    pieces, _, pairs, capped = plan
     rows: list[dict] = []
     for i, piece in enumerate(pieces):
         if i not in pairs:
@@ -242,3 +248,49 @@ def run_sentences(
     if capped:
         note = f"这一段只复核了前 {MAX_SENTENCES} 句，后面的句子没有单句分数。"
     return {"sentences": rows, "capped": capped, "note": note}
+
+
+def run_sentences(
+    lang: str,
+    text: str | None,
+    score_fn: ScoreFn,
+    score_many: ScoreManyFn | None = None,
+) -> dict:
+    """给一段做逐句打分。不走整篇的最短长度，方便学生改完一句就看。"""
+    plan = _plan_sentences(lang, text)
+    probs = _score_sentence_queries(plan.queries, lang, score_fn, score_many)
+    return _render_sentences(lang, plan, probs)
+
+
+def _run_document_sentences(
+    parts: list[str], score_fn: ScoreFn, score_many: ScoreManyFn
+) -> list[dict]:
+    reviews: list[dict] = []
+    group: list[_SentencePlan] = []
+    queries: list[str] = []
+
+    def flush() -> None:
+        nonlocal queries
+        if len(group) == 1 or len(queries) < _MIN_PACKED_QUERIES:
+            for plan in group:
+                probs = _score_sentence_queries(plan.queries, "en", score_fn, score_many)
+                reviews.append(_render_sentences("en", plan, probs))
+        else:
+            probs = _score_sentence_queries(queries, "en", score_fn, score_many)
+            offset = 0
+            for plan in group:
+                end = offset + len(plan.queries)
+                reviews.append(_render_sentences("en", plan, probs[offset:end]))
+                offset = end
+        group.clear()
+        queries = []
+
+    for part in parts:
+        plan = _plan_sentences("en", part)
+        if len(queries) + len(plan.queries) > _MAX_PACKED_QUERIES:
+            flush()
+        group.append(plan)
+        queries.extend(plan.queries)
+    if group:
+        flush()
+    return reviews
