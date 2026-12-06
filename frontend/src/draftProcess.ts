@@ -21,6 +21,16 @@ const countChars = (text: string) => Array.from(text.replace(/\s/gu, "")).length
 const countWording = (text: string) => Array.from(text.match(/[\p{L}\p{N}]/gu) ?? []).length;
 const wordingOnly = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 
+function hasInsertedWording(before: string, after: string) {
+  const original = wordingOnly(before);
+  const revised = wordingOnly(after);
+  let matched = 0;
+  for (let i = 0; i < original.length && matched < revised.length; i++) {
+    if (original[i] === revised[matched]) matched++;
+  }
+  return matched < revised.length;
+}
+
 function sparseChanges(before: string, after: string) {
   const left = diffTokens(before), right = diffTokens(after);
   const maxEdits = 128;
@@ -158,7 +168,7 @@ export class DraftProcessTracker {
     const wording = usePriorWording ? projectText(value, block.start, block.end, block.exclusions, true) : current;
     const wordingChanges = usePriorWording ? measureChanges(block.original, wording) : changes;
     const reworded = wordingChanges && wordingChanges.added >= 4 && wordingChanges.removed >= 4
-      && wordingChanges.added * 5 <= originalSize && wordingOnly(block.original) !== wordingOnly(wording);
+      && wordingChanges.added * 5 <= originalSize && hasInsertedWording(block.original, wording);
     return {
       kind: reworded ? "paste_reworded" : "paste_dominant",
       percent: Math.round(100 * kept / total),

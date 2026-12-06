@@ -156,6 +156,17 @@ describe("DraftProcessTracker", () => {
     expect(tracker.assess(replacement)).toEqual({ kind: "paste_dominant", percent: 100 });
   });
 
+  it.each([
+    ["first", "Documentation describes the park. " + block, "Documen describes the park. " + block],
+    ["middle", block.replace("original report", "documentation"), block.replace("original report", "document")],
+    ["last", block + " Our findings require documentation", block + " Our findings require document"],
+  ])("does not count a deletion shortening the %s word as rewording", (_, original, revised) => {
+    const tracker = new DraftProcessTracker();
+    paste(tracker, original);
+    tracker.change(original, revised, "deleteContentBackward");
+    expect(tracker.assess(revised)?.kind).toBe("paste_dominant");
+  });
+
   it("uses the newer paste when it replaces the body but leaves the pasted title", () => {
     const tracker = new DraftProcessTracker();
     const title = "Field notes from the park\n\n";
