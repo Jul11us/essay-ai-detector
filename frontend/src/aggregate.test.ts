@@ -75,7 +75,17 @@ describe("replaceParagraph", () => {
     expect(next.paragraphs[0].verdict).toBe("high");
   });
 
-  it.each(["en", "zh"] as const)("lets a long %s report be high when the long-document rule holds", (lang) => {
+  it("keeps a long zh report uncertain even when every segment is high", () => {
+    const part = { index: 0, text: "正文。", excerpt: "正文。", score: 0.98, verdict: "high", char_count: 600 } as const;
+    const current = { ...doc([part, { ...part, index: 1 }]), lang: "zh" as const,
+      long_document: { length: 10500, threshold: 10000 } };
+    expect(replaceParagraph(current, 0, doc([part]))).toMatchObject({
+      score: 0.98, verdict: "uncertain",
+      verdict_adjustment: { code: "long_document_high_guard", high_segment_share: 1 },
+    });
+  });
+
+  it.each(["en"] as const)("lets a long %s report be high when the long-document rule holds", (lang) => {
     const sentences = [{ text: "Body.", score: .99, verdict: "high" as const, highlight: null }];
     const part = (index: number, score: number, chars = 600) => ({ index, text: "Body.", excerpt: "Body.", score,
       verdict: score >= .75 ? "high" as const : "uncertain" as const, char_count: chars, sentences });

@@ -75,8 +75,20 @@ def test_long_document_reports_excluded_short_tail(monkeypatch):
     assert result["ignored"] == [{"text": tail, "reason": "过短"}]
 
 
+def test_long_chinese_document_stays_uncertain_when_every_segment_is_high(monkeypatch):
+    monkeypatch.setitem(hub.loaded, "zh", True)
+    monkeypatch.setattr(hub, "score", lambda *_: 0.99)
+    r = TestClient(app).post("/api/detect", json={"lang": "zh", "text": "甲" * 10500})
+    assert r.status_code == 200
+    result = r.json()
+    assert result["score"] == 0.99
+    assert result["verdict"] == "uncertain"
+    assert result["verdict_adjustment"]["code"] == "long_document_high_guard"
+    assert result["verdict_adjustment"]["high_segment_share"] == 1.0
+    assert "中文长文档" in result["verdict_adjustment"]["note"]
+
+
 @pytest.mark.parametrize(("lang", "text", "length", "threshold"), [
-    ("zh", "甲" * 10500, 10500, 10000),
     ("en", "word " * 8200, 8200, 8000),
 ])
 def test_long_document_high_when_long_rule_holds(monkeypatch, lang, text, length, threshold):
