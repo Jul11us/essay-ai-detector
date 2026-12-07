@@ -14,7 +14,7 @@ from app.length import EN_MAX_WORDS, LONG_DOCUMENT_MAX_SEGMENTS, SENTENCE_REVIEW
 from app.learner_verdict import guard_verdict
 from app.markers import find_markers
 from app.model_artifacts import MODEL_IDS
-from app.paragraphs import prepare_scoring_text, split_paragraphs_with_joins
+from app.paragraphs import ScoringSegment, prepare_scoring_text, split_paragraphs_with_joins
 from app.rhythm import measure_rhythm
 from app.second_opinion import REVIEW_THRESHOLD
 from app.sentences import MAX_SENTENCES, MIN_SENTENCE_CHARS, highlight_level, split_sentences
@@ -23,6 +23,11 @@ ScoreFn = Callable[[str, str], float]
 ScoreManyFn = Callable[[list[str], str], list[float]]
 _MIN_PACKED_QUERIES = 16
 _MAX_PACKED_QUERIES = 128
+
+
+class ScoredInput(NamedTuple):
+    parts: list[str]
+    document_length: int | None
 
 
 def require_lang(lang: object) -> str:
@@ -46,34 +51,41 @@ def run_detect(
     extracted_override: ExtractedText | None = None,
     second_score_fn: Callable[[str], float | None] | None = None,
     score_many: ScoreManyFn | None = None,
+    scored_input: ScoredInput | None = None,
 ) -> dict:
     lang = require_lang(lang)
-    if extracted_override is not None:
-        extracted = extracted_override
-    elif file_bytes is not None:
-        extracted = extract_from_bytes(filename or "upload.bin", file_bytes)
-    else:
-        raw = (text or "").strip()
-        if not raw:
-            raise DetectError("empty")
-        extracted = ExtractedText(text=raw, natural_paragraphs=None)
-    scored_text, scored_natural, ignored = prepare_scoring_text(
-        extracted.text, extracted.natural_paragraphs
-    )
-    document_length = check_length(
-        scored_text, lang, floor=length_floor, allow_long_document=calibration_scope == "document",
-    )
     threshold = ZH_MAX_CHARS if lang == "zh" else EN_MAX_WORDS
+    measure_length = count_chars if lang == "zh" else count_words
+    if scored_input is None:
+        if extracted_override is not None:
+            extracted = extracted_override
+        elif file_bytes is not None:
+            extracted = extract_from_bytes(filename or "upload.bin", file_bytes)
+        else:
+            raw = (text or "").strip()
+            if not raw:
+                raise DetectError("empty")
+            extracted = ExtractedText(text=raw, natural_paragraphs=None)
+        scored_text, scored_natural, ignored = prepare_scoring_text(
+            extracted.text, extracted.natural_paragraphs
+        )
+        document_length = check_length(
+            scored_text, lang, floor=length_floor, allow_long_document=calibration_scope == "document",
+        )
+        check_language(scored_text, lang)
+        sections = split_paragraphs_with_joins(
+            scored_text, lang, scored_natural, preserve_spacing=document_length > threshold,
+            ignored=ignored if document_length > threshold else None,
+        )
+    else:
+        scored_text = "\n\n".join(scored_input.parts)
+        document_length = scored_input.document_length or measure_length(scored_text)
+        ignored = []
+        sections = [ScoringSegment(part, False, part) for part in scored_input.parts]
     long_document = {"length": document_length, "threshold": threshold} if document_length > threshold else None
-    check_language(scored_text, lang)
-    sections = split_paragraphs_with_joins(
-        scored_text, lang, scored_natural, preserve_spacing=long_document is not None,
-        ignored=ignored if long_document is not None else None,
-    )
     if long_document is not None and len(sections) > LONG_DOCUMENT_MAX_SEGMENTS:
         raise DetectError("too_long")
     parts = [section.text for section in sections]
-    measure_length = count_chars if lang == "zh" else count_words
     try:
         probs = [float(score_fn(p, lang)) for p in parts]
     except DetectError:

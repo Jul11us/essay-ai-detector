@@ -31,7 +31,8 @@ export type DetectResult = DetectOk | BilingualOk | DetectErr;
 export type FeedbackLabel = "human" | "ai" | "uncertain";
 
 export async function submitFeedback(report: {
-  text: string;
+  text: string[];
+  document_length?: number;
   lang: DetectOk["lang"];
   scope: "document" | "bilingual_section";
   expected: FeedbackLabel;

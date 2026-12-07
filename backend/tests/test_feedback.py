@@ -5,7 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from promote_feedback import load_cases, promote
+from app.pipeline import run_detect
+from promote_feedback import load_cases, promote, replay
 
 
 @pytest.fixture
@@ -147,3 +148,56 @@ def test_promotion_leaves_existing_fixtures_intact_on_partial_write(tmp_path, mo
         promote(report, approved_text, "reviewed-sample", None, fixtures)
     assert fixtures.read_bytes() == original
     assert set(tmp_path.iterdir()) == {destination, approved_text, fixtures}
+
+
+def test_feedback_replay_preserves_a_scored_opening_line(tmp_path, monkeypatch, payload):
+    opening = "This short opening line was actually scored"
+    body = "I took the bus to the market and bought a small bag of apples for my sister to share after school. " * 14
+
+    class FakeHub:
+        revisions = {}
+        score_many = None
+
+        def __init__(self):
+            self.parts = []
+
+        def assert_ready(self, lang):
+            assert lang == "en"
+
+        def score(self, part, _lang):
+            self.parts.append(part)
+            return 0.91 if part == opening else 0.39
+
+    hub = FakeHub()
+    original = run_detect("en", opening + "\n" + body, None, None, hub.score)
+    parts = [p["text"] for p in original["paragraphs"]]
+    assert parts[0] == opening
+    assert original["verdict"] == "uncertain"
+    reconstructed = run_detect("en", "\n\n".join(parts), None, None, hub.score)
+    assert reconstructed["verdict"] == "low"
+    assert reconstructed["ignored"] == [{"text": opening, "reason": "标题或副标题"}]
+
+    destination = tmp_path / "reports"
+    monkeypatch.setenv("DETECTOR_FEEDBACK_DIR", str(destination))
+    result = {key: original[key] for key in ("verdict", "score", "confidence", "model_id")}
+    with TestClient(app) as client:
+        response = client.post("/api/feedback", json={**payload, "lang": "en", "result": result,
+                               "document_length": original["document_length"], "text": parts})
+    assert response.status_code == 201
+    (report,) = destination.iterdir()
+    saved = json.loads(report.read_text(encoding="utf-8"))
+    assert saved["text"] == parts
+    assert saved["document_length"] == original["document_length"]
+
+    approved = tmp_path / "approved.json"
+    fixtures = tmp_path / "cases.json"
+    fixtures.write_text("[]", encoding="utf-8")
+    approved.write_text(json.dumps(parts[1:]), encoding="utf-8")
+    with pytest.raises(ValueError, match="must preserve"):
+        promote(report, approved, "scored-opening", hub, fixtures)
+
+    approved.write_text(json.dumps(parts), encoding="utf-8")
+    case = promote(report, approved, "scored-opening", hub, fixtures)
+    assert case.baseline_verdict == original["verdict"]
+    assert hub.parts[-len(parts):] == parts
+    assert replay(hub, load_cases(fixtures)[0]) == original["verdict"]

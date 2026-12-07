@@ -41,6 +41,7 @@ describe("misjudgment feedback", () => {
   const data: DetectOk = {
     lang: "zh", score: 0.93, verdict: "high", confidence: "medium",
     char_count: 320, word_count: 0, mixed_variance: false, model_id: "test", model_revision: "test-revision",
+    document_length: 360,
     explanation: "", basis: "", reading: "", review_risk: "likely_flag",
     review_label: "", review: "", disclaimer: "",
     paragraphs: [
@@ -77,7 +78,7 @@ describe("misjudgment feedback", () => {
     expect(url).toBe("/api/feedback");
     expect(options.method).toBe("POST");
     expect(JSON.parse(options.body)).toEqual({
-      text: "第一段正文接续正文\n\n下一段正文", lang: "zh", scope: "bilingual_section",
+      text: ["第一段正文", "接续正文", "下一段正文"], document_length: 360, lang: "zh", scope: "bilingual_section",
       expected: "human", consent: true, note: "课堂写作", app_version: expect.any(String),
       result: { score: 0.93, verdict: "high", confidence: "medium", model_id: "test", model_revision: "test-revision" },
     });

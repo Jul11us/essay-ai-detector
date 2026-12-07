@@ -5,7 +5,7 @@ import type { DetectOk } from "./types";
 
 const labels = { human: "人写的", ai: "AI 写的", uncertain: "不确定" } as const;
 
-export function FeedbackButton({ data, text, bilingual }: { data: DetectOk; text: string; bilingual: boolean }) {
+export function FeedbackButton({ data, text, bilingual }: { data: DetectOk; text: string[]; bilingual: boolean }) {
   const formId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -20,7 +20,8 @@ export function FeedbackButton({ data, text, bilingual }: { data: DetectOk; text
     setStatus("saving");
     try {
       await submitFeedback({
-        text, lang: data.lang, scope: bilingual ? "bilingual_section" : "document",
+        text, document_length: data.document_length, lang: data.lang,
+        scope: bilingual ? "bilingual_section" : "document",
         expected, note, consent: true, app_version: version,
         result: {
           verdict: data.verdict, score: data.score, confidence: data.confidence,

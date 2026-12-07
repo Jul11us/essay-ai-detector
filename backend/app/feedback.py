@@ -5,9 +5,9 @@ import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 Verdict = Literal["low", "uncertain", "high"]
 ExpectedLabel = Literal["human", "ai", "uncertain"]
@@ -17,6 +17,25 @@ _save_lock = threading.Lock()
 
 class FeedbackStoreFull(Exception):
     pass
+
+
+def _nonblank(text: str) -> str:
+    if not text.strip():
+        raise ValueError("blank text")
+    return text
+
+
+def _bounded_segments(segments: list[str]) -> list[str]:
+    if sum(map(len, segments)) > 400_000:
+        raise ValueError("scored segments exceed the report text limit")
+    return segments
+
+
+FeedbackText = (
+    Annotated[str, Field(min_length=1, max_length=400_000), AfterValidator(_nonblank)]
+    | Annotated[list[Annotated[str, AfterValidator(_nonblank)]], Field(min_length=1, max_length=20_000),
+                AfterValidator(_bounded_segments)]
+)
 
 
 class ReportedResult(BaseModel):
@@ -34,18 +53,12 @@ class ReportedResult(BaseModel):
 class FeedbackSample(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    text: str = Field(min_length=1, max_length=400_000)
+    text: FeedbackText
+    document_length: int | None = Field(default=None, ge=1)
     lang: Literal["en", "zh"]
     scope: Literal["document", "bilingual_section"]
     expected: ExpectedLabel
     result: ReportedResult
-
-    @field_validator("text")
-    @classmethod
-    def nonblank_text(cls, text: str) -> str:
-        if not text.strip():
-            raise ValueError("blank text")
-        return text
 
 
 class FeedbackRequest(FeedbackSample):
@@ -67,7 +80,8 @@ def feedback_dir() -> Path:
 
 
 def save_feedback(report: FeedbackRequest) -> bool:
-    data = report.model_dump(exclude={"consent"})
+    excluded = {"consent"} if report.document_length is not None else {"consent", "document_length"}
+    data = report.model_dump(exclude=excluded)
     serialized = json.dumps(data, ensure_ascii=True, sort_keys=True, allow_nan=False)
     digest = hashlib.sha256(serialized.encode("ascii")).hexdigest()
     directory = feedback_dir()
