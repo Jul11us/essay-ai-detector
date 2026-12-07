@@ -596,15 +596,23 @@ describe("App 批量流程", () => {
     expect(screen.getByText("检测结果 · 中文")).toBeInTheDocument();
   });
 
-  it("选择超过 20 个文件时明确拒绝，保留已选择的一批", async () => {
+  it("选择超过 60 个文件时明确拒绝，保留已选择的一批", async () => {
     stubFetch(async () => jsonResponse(READY));
     render(<App />);
     await screen.findByText(/中英文模型均已就绪/);
     const upload = screen.getByLabelText(/上传 \.txt/);
     await userEvent.upload(upload, [new File(["fixture"], "a.txt", { type: "text/plain" }), new File(["fixture"], "b.txt", { type: "text/plain" })]);
-    await userEvent.upload(upload, Array.from({ length: 21 }, (_, i) => new File(["fixture"], `${i}.txt`, { type: "text/plain" })));
+    await userEvent.upload(upload, Array.from({ length: 61 }, (_, i) => new File(["fixture"], `${i}.txt`, { type: "text/plain" })));
     expect(await screen.findByRole("alert")).toHaveTextContent("本次选择未添加");
     expect(screen.getByText("批量检测 · 2 个文件")).toBeInTheDocument();
-    expect(screen.queryByText("批量检测 · 20 个文件")).not.toBeInTheDocument();
+    expect(screen.queryByText("批量检测 · 60 个文件")).not.toBeInTheDocument();
+  });
+
+  it("选择的文件夹里没有作文文件时明确提示", async () => {
+    stubFetch(async () => jsonResponse(READY));
+    render(<App />);
+    await screen.findByText(/中英文模型均已就绪/);
+    await userEvent.upload(screen.getByLabelText(/选择文件夹/), [new File(["x"], "名单.xlsx"), new File(["x"], ".DS_Store")]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("没有 TXT / DOCX / PDF 文件");
   });
 });

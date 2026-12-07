@@ -11,6 +11,7 @@ import { canSubmit } from "./copy";
 import { EXAMPLES } from "./examples";
 import { suggestLanguage } from "./languageHint";
 import { useBatch } from "./useBatch";
+import { folderEssays } from "./batch";
 import { useDetector } from "./useDetector";
 import { useFileInput } from "./useFileInput";
 import { useModelStatus } from "./useModelStatus";
@@ -135,6 +136,15 @@ export default function App() {
     setBatchTaskId(null); setSingleTaskId(null);
     batch.setFiles([]);
     onFile(list[0] ?? null);
+  };
+
+  const onFolder = (list: File[]) => {
+    const essays = folderEssays(list);
+    if (!essays.length) {
+      if (list.length) batch.rejectSelection("这个文件夹里没有 TXT / DOCX / PDF 文件。本次选择未添加。");
+      return;
+    }
+    onFiles(essays);
   };
 
   const onSubmit = async () => {
@@ -271,6 +281,7 @@ export default function App() {
         locked={locked}
         batchFiles={batch.files}
         onFiles={onFiles}
+        onFolder={onFolder}
         batchRunning={batch.running}
         batchSelectionError={batch.selectionError}
         batchPending={batchPending}
