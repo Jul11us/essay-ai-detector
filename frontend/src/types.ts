@@ -11,6 +11,10 @@ export type VerdictAdjustment = {
   note: string;
   scored_sentences?: number;
   pending_sentences?: boolean;
+  score?: number;
+  min_score?: number;
+  high_segment_share?: number;
+  min_high_segment_share?: number;
 };
 export type SentenceReview = {
   state: "reviewed" | "pending" | "revise";
