@@ -43,6 +43,10 @@ test("short high-score text leads with uncertainty and explains why", async ({ p
   await expect(page.locator(".result-raw-score")).toHaveText("模型原始分：95.0%");
   await expect(page.locator(".verdict-reasons")).toContainText("未判为较高");
   await expect(page.locator(".verdict-reasons")).toContainText("1 个段落");
+  const evidence = page.locator(".para.high .paragraph-evidence");
+  await expect(evidence).toContainText("本段模型分数 95.0%，达到 75% 的较高门槛。");
+  await expect(evidence).toContainText("分数最高的句子：「Furthermore");
+  await expect(evidence).not.toContainText("8.0%");
 });
 
 test("clipboard paste followed by local rewording adds only a process advisory", async ({ page, context }) => {
