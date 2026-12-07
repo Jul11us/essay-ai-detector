@@ -86,6 +86,29 @@ def test_bilingual_partial_failure_is_kept_in_merged_word():
     assert "英文部分" in text and "中文部分" in text and "中文正文过短" in text
 
 
+def test_word_quotes_only_high_sentences_or_the_top_one_when_none_qualify():
+    data = result()
+    original = data["paragraphs"][0]
+    data["paragraphs"] = [
+        {**original, "index": i, "score": .92, "verdict": "high", "sentences": [
+            {"text": "First text.", "score": .7499},
+            {"text": "Second text.", "score": second_score},
+        ]}
+        for i, second_score in enumerate((.75, .08))
+    ]
+    response = TestClient(app).post("/api/reports/word", json={"result": data})
+    assert response.status_code == 200
+    lines = [p.text for p in Document(BytesIO(response.content)).paragraphs]
+    assert [line for line in lines if line.startswith("本段已评分的")] == [
+        "本段已评分的 2 句中，1 句达到 75%。",
+        "本段已评分的 2 句中，0 句达到 75%。",
+    ]
+    assert [line for line in lines if line.startswith("分数最高的句子")] == [
+        "分数最高的句子：「Second text.」（75.0%）。",
+        "分数最高的句子：「First text.」（75.0%）。",
+    ]
+
+
 def test_paste_advisory_is_separate_from_the_model_verdict():
     client = TestClient(app)
     evidence = {"kind": "paste_reworded", "percent": 91, "clipboard": "private draft not in report"}

@@ -37,9 +37,16 @@ describe("paragraphEvidence", () => {
     ]);
   });
 
-  it("reports zero high sentences and still quotes the highest available score", () => {
-    expect(paragraphEvidence({ ...para, sentences: [sentence("Lower", .2)] }).slice(1)).toEqual([
-      "本段已评分的 1 句中，0 句达到 75%。",
+  it("quotes only the qualifying sentence when exactly one reaches 75%", () => {
+    expect(paragraphEvidence({ ...para, sentences: [sentence("Below threshold", .7499), sentence("At threshold", .75)] }).slice(1)).toEqual([
+      "本段已评分的 2 句中，1 句达到 75%。",
+      "分数最高的句子：「At threshold」（75.0%）。",
+    ]);
+  });
+
+  it("reports zero high sentences and quotes only the highest available score", () => {
+    expect(paragraphEvidence({ ...para, sentences: [sentence("Lowest", .08), sentence("Lower", .2)] }).slice(1)).toEqual([
+      "本段已评分的 2 句中，0 句达到 75%。",
       "分数最高的句子：「Lower」（20.0%）。",
     ]);
   });

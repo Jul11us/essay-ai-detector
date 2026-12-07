@@ -217,7 +217,7 @@ def _paragraph_evidence(doc, paragraph: Paragraph, sentences: list[Sentence]):
 
     high = sum(score >= HIGH_SCORE for score, _ in scored)
     doc.add_paragraph(f"本段已评分的 {len(scored)} 句中，{high} 句达到 {threshold}。", style="List Bullet")
-    top = sorted(scored, key=lambda pair: pair[0], reverse=True)[:2]
+    top = sorted(scored, key=lambda pair: pair[0], reverse=True)[:min(high or 1, 2)]
     excerpts = "；".join(f"{quote(s.text)}（{score * 100:.1f}%）" for score, s in top)
     doc.add_paragraph(f"分数最高的句子：{excerpts}。", style="List Bullet")
     phrases = list(dict.fromkeys(m.phrase for _, s in scored for m in s.observations))[:3]

@@ -19,7 +19,7 @@ export function paragraphEvidence(para: ParagraphHit): string[] {
 
   const high = scored.filter((s) => s.score >= AI_AT).length;
   evidence.push(`本段已评分的 ${scored.length} 句中，${high} 句达到 ${threshold}。`);
-  const top = [...scored].sort((a, b) => b.score - a.score).slice(0, 2);
+  const top = [...scored].sort((a, b) => b.score - a.score).slice(0, Math.min(high || 1, 2));
   evidence.push(`分数最高的句子：${top.map((s) => `${quote(s.text)}（${pct(s.score)}）`).join("；")}。`);
 
   const phrases = [...new Set(scored.flatMap((s) => (s.observations ?? []).map((m) => m.phrase)))].slice(0, 3);
