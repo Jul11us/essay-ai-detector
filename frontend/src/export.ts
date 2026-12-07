@@ -1,6 +1,6 @@
 import type { Outcome } from "./aggregate";
 import { batchVerdictCounts, type BatchRow } from "./batch";
-import { AI_RATE_NOTE, CONF_LABEL, VERDICT_LABEL, formatPercent } from "./copy";
+import { AI_RATE_NOTE, CONF_LABEL, VERDICT_LABEL } from "./copy";
 import { LANGUAGE_LABEL } from "./languageHint";
 import { downloadText } from "./download";
 import type { BilingualOk, DetectOk } from "./types";
@@ -125,6 +125,8 @@ const SUMMARY_STATUS: Record<BatchRow["status"], string> = {
   queued: "未检测", running: "未完成", done: "完成", error: "失败", cancelled: "已取消",
 };
 const PART_LABEL = { en: "英文", zh: "中文" } as const;
+// 保持数字，Excel 才能按 AI 率排序。
+const percent = (score: number) => Number((score * 100).toFixed(1));
 
 /** 给老师看的汇总表：中文表头和档位，每个文件一个序号，混合文件按语言分行；末尾附档位计数。 */
 export function buildClassSummaryCsv(rows: BatchRow[]): string {
@@ -138,14 +140,14 @@ export function buildClassSummaryCsv(rows: BatchRow[]): string {
       for (const { lang, part } of parts) {
         output.push(isSectionErr(part)
           ? [n, row.name, scored ? "部分完成" : "失败", PART_LABEL[lang], "", "", "", "", part.message]
-          : [n, row.name, row.status === "done" ? "完成" : "部分完成", PART_LABEL[lang], formatPercent(part.score), VERDICT_LABEL[part.verdict], CONF_LABEL[part.confidence], part.char_count, ""]);
+          : [n, row.name, row.status === "done" ? "完成" : "部分完成", PART_LABEL[lang], percent(part.score), VERDICT_LABEL[part.verdict], CONF_LABEL[part.confidence], part.char_count, ""]);
       }
       if (parts.length) return;
     }
     const data = row.result && !isBilingual(row.result) ? row.result : undefined;
     const lang = data?.lang ?? row.lang;
     output.push([n, row.name, data ? SUMMARY_STATUS.done : SUMMARY_STATUS[row.status], lang ? LANGUAGE_LABEL[lang] : "",
-      data ? formatPercent(data.score) : "", data ? VERDICT_LABEL[data.verdict] : "", data ? CONF_LABEL[data.confidence] : "",
+      data ? percent(data.score) : "", data ? VERDICT_LABEL[data.verdict] : "", data ? CONF_LABEL[data.confidence] : "",
       data?.char_count ?? "", row.message ?? ""]);
   });
   const counts = batchVerdictCounts(rows);

@@ -209,16 +209,19 @@ describe("buildClassSummaryCsv", () => {
   it("uses Chinese labels, one number per file and per-language rows", () => {
     const lines = buildClassSummaryCsv(rows).trim().split("\r\n");
     expect(lines[0]).toBe("序号,文件,状态,语言,AI 率（模型估计，%）,档位,文本充分度,已评分字符,说明");
-    expect(lines[1]).toBe("1,1 张三.docx,完成,英文,90.0,较高,高,900,");
-    expect(lines[2]).toBe("2,2 李四.txt,完成,英文,42.0,不确定,中,900,");
-    expect(lines[3]).toBe("2,2 李四.txt,完成,中文,70.0,不确定,中,900,");
+    expect(lines[1]).toBe("1,1 张三.docx,完成,英文,90,较高,高,900,");
+    expect(lines[2]).toBe("2,2 李四.txt,完成,英文,42,不确定,中,900,");
+    expect(lines[3]).toBe("2,2 李四.txt,完成,中文,70,不确定,中,900,");
     expect(lines[4]).toBe("3,3 王五.pdf,失败,,,,,,扫描版 PDF");
     expect(lines[5]).toBe("4,4 赵六.txt,已取消,,,,,,已取消");
     expect(lines[7]).toBe("汇总,共 4 个文件,较高 1,不确定 1,较低 0,未出分 2");
   });
+  it("keeps tiny scores numeric so spreadsheets sort them", () => {
+    expect(buildClassSummaryCsv([{ name: "a.txt", status: "done", result: { ...OK, score: 0.0001, verdict: "low" } }])).toContain("1,a.txt,完成,英文,0,较低");
+  });
   it("marks a mixed file with one failed language as partial", () => {
     const csv = buildClassSummaryCsv([{ name: "mixed.txt", status: "error", lang: "bi", result: { ...BI, zh: { error: "not_ready", message: "中文模型未就绪" } } }]);
-    expect(csv).toContain("1,mixed.txt,部分完成,英文,42.0,不确定");
+    expect(csv).toContain("1,mixed.txt,部分完成,英文,42,不确定");
     expect(csv).toContain("1,mixed.txt,部分完成,中文,,,,,中文模型未就绪");
   });
   it("counts a mixed file by its higher verdict", () => {
