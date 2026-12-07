@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 import torch
 import torch.nn.functional as F
@@ -181,6 +182,50 @@ def score_paragraph(
 # 短文本（单句、句子加上下文）一批最多这么多条。句子只有几十个 token，
 # 注意力矩阵很小，可以比段落批大；真正的上限仍由 _BATCH_SQ_BUDGET 兜着。
 _SHORT_BATCH_CAP = 16
+# 一次 CPU 前向有固定开销，只有省下足够的 padding 才值得多跑一批。
+_CPU_BATCH_COST = 120
+
+
+def _short_batch_size(width: int) -> int:
+    return max(1, min(_SHORT_BATCH_CAP, _BATCH_SQ_BUDGET // max(1, width * width)))
+
+
+def _greedy_short_batches(widths: list[int]) -> Iterator[tuple[int, int]]:
+    start = 0
+    while start < len(widths):
+        candidate_end = min(start + _SHORT_BATCH_CAP, len(widths))
+        end = min(start + _short_batch_size(widths[candidate_end - 1]), candidate_end)
+        yield start, end
+        start = end
+
+
+def _short_batch_spans(widths: list[int], compact: bool) -> Iterator[tuple[int, int]]:
+    greedy = _greedy_short_batches(widths)
+    if not compact:
+        yield from greedy
+        return
+
+    costs = [0]
+    starts = [0]
+    for end, width in enumerate(widths, 1):
+        limit = min(end, _short_batch_size(width))
+        cost, start = min(
+            (costs[end - size] + _CPU_BATCH_COST + width * size, end - size)
+            for size in range(1, limit + 1)
+        )
+        costs.append(cost)
+        starts.append(start)
+    baseline = list(greedy)
+    if costs[-1] >= sum(_CPU_BATCH_COST + (end - start) * widths[end - 1] for start, end in baseline):
+        yield from baseline
+        return
+    spans = []
+    end = len(widths)
+    while end:
+        start = starts[end]
+        spans.append((start, end))
+        end = start
+    yield from reversed(spans)
 
 
 def score_short_texts(
@@ -192,6 +237,7 @@ def score_short_texts(
     ai_index: int | None = None,
     max_length: int = 512,
     boundaries: tuple[int, int] | None = None,
+    compact_cpu_batches: bool = False,
 ) -> list[float]:
     """一批短文本各出一个 P(AI)。
 
@@ -207,15 +253,12 @@ def score_short_texts(
     ]
     # 长度相近的放一批，少补 padding。
     order = sorted(range(len(texts)), key=lambda i: len(features[i]["input_ids"]))
+    widths = [len(features[i]["input_ids"]) for i in order]
     device = next(model.parameters()).device
     out = [0.0] * len(texts)
-    start = 0
     with torch.inference_mode():
-        while start < len(order):
-            candidate = order[start : start + _SHORT_BATCH_CAP]
-            width = len(features[candidate[-1]]["input_ids"])  # 已按长度排序，末条最宽
-            size = max(1, min(len(candidate), _BATCH_SQ_BUDGET // max(1, width * width)))
-            idx = candidate[:size]
+        for start, end in _short_batch_spans(widths, compact_cpu_batches and device.type == "cpu"):
+            idx = order[start:end]
             batch = [features[i] for i in idx]
             if hasattr(tokenizer, "pad"):
                 enc = tokenizer.pad(batch, padding=True, return_tensors="pt")
@@ -232,5 +275,4 @@ def score_short_texts(
             logits = model(**kwargs).logits
             for j, i in enumerate(idx):
                 out[i] = _ai_prob(logits[j : j + 1], head, ai_index)
-            start += size
     return out
