@@ -11,6 +11,10 @@ export type VerdictAdjustment = {
   note: string;
   scored_sentences?: number;
   pending_sentences?: boolean;
+  score?: number;
+  min_score?: number;
+  high_segment_share?: number;
+  min_high_segment_share?: number;
 };
 export type SentenceReview = { state: "reviewed" | "pending" | "revise"; note: string; updated_at: string };
 export type DetectionScope = { source_name: string; source_sha256: string; total_blocks: number; selected_blocks: number; total_chars: number; selected_chars: number; excluded: { text: string; reason: string }[]; note: string };

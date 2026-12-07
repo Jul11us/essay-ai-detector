@@ -75,26 +75,66 @@ def test_long_document_reports_excluded_short_tail(monkeypatch):
     assert result["ignored"] == [{"text": tail, "reason": "过短"}]
 
 
+def test_long_chinese_document_stays_uncertain_when_every_segment_is_high(monkeypatch):
+    monkeypatch.setitem(hub.loaded, "zh", True)
+    monkeypatch.setattr(hub, "score", lambda *_: 0.99)
+    r = TestClient(app).post("/api/detect", json={"lang": "zh", "text": "甲" * 10500})
+    assert r.status_code == 200
+    result = r.json()
+    assert result["score"] == 0.99
+    assert result["verdict"] == "uncertain"
+    assert result["verdict_adjustment"]["code"] == "long_document_high_guard"
+    assert result["verdict_adjustment"]["high_segment_share"] == 1.0
+    assert "中文长文档" in result["verdict_adjustment"]["note"]
+
+
 @pytest.mark.parametrize(("lang", "text", "length", "threshold"), [
-    ("zh", "甲" * 10500, 10500, 10000),
     ("en", "word " * 8200, 8200, 8000),
 ])
-def test_long_document_high_is_conservatively_uncertain(monkeypatch, lang, text, length, threshold):
+def test_long_document_high_when_long_rule_holds(monkeypatch, lang, text, length, threshold):
     monkeypatch.setitem(hub.loaded, lang, True)
     monkeypatch.setattr(hub, "score", lambda *_: 0.99)
+    monkeypatch.setattr(hub, "score_many", lambda texts, _lang: [0.99] * len(texts))
+    r = TestClient(app).post("/api/detect", json={"lang": lang, "text": text})
+    assert r.status_code == 200
+    result = r.json()
+    assert result["score"] == 0.99
+    assert result["verdict"] == "high"
+    assert result["long_document"] == {"length": length, "threshold": threshold}
+    assert result["verdict_adjustment"] is None
+
+
+@pytest.mark.parametrize(("lang", "high", "low", "repeats"), [
+    ("zh", "甲" * 780, "乙" * 200, 2),
+    ("en", "alpha " * 190, "omega " * 50, 7),
+])
+@pytest.mark.parametrize(("high_score", "low_score", "share"), [
+    (1.0, 0.70, 0.6),  # length-weighted score >= 90%, but only 60% of segments are high
+    (0.85, 0.85, 1.0),  # every segment high, but the whole score is below 90%
+])
+def test_long_document_high_needs_score_and_segment_share(
+        monkeypatch, lang, high, low, repeats, high_score, low_score, share):
+    text = "\n\n".join(([high.strip()] * 6 + [low.strip()] * 4) * repeats)
+    monkeypatch.setitem(hub.loaded, lang, True)
+    monkeypatch.setattr(hub, "score", lambda t, *_: high_score if t.startswith(high[:3]) else low_score)
 
     def unexpected_sentence_review(*_):
-        pytest.fail("A long document cannot be high even if its sentence scores are high")
+        pytest.fail("A long document failing the long-document rule needs no sentence review")
 
     monkeypatch.setattr(hub, "score_many", unexpected_sentence_review)
     r = TestClient(app).post("/api/detect", json={"lang": lang, "text": text})
     assert r.status_code == 200
     result = r.json()
-    assert result["score"] == 0.99
+    assert result["long_document"]
     assert result["verdict"] == "uncertain"
-    assert result["long_document"] == {"length": length, "threshold": threshold}
-    assert result["verdict_adjustment"]["code"] == "long_document_high_guard"
-    assert all(p["verdict"] == "high" for p in result["paragraphs"])
+    assert result["verdict_adjustment"] | {"note": None} == {
+        "code": "long_document_high_guard",
+        "observed": result["long_document"]["length"], "threshold": result["long_document"]["threshold"],
+        "score": result["score"], "min_score": 0.9,
+        "high_segment_share": share, "min_high_segment_share": 0.7,
+        "original_verdict": "high", "verdict": "uncertain", "note": None,
+    }
+    assert (result["score"] >= 0.9) == (share < 0.7)
 
 
 @pytest.mark.parametrize("text", [

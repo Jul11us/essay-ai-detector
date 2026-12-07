@@ -6,6 +6,19 @@ from statistics import median
 from app.aggregate import AggregateResult
 from calibration import DEFAULT_HIGH, DEFAULT_LOW
 
+# 长文档整篇较高档的额外条件，见 docs/long-document-calibration.md。中文长论文的人类样本也满足这些条件，
+# 中文长文档仍不判较高。
+LONG_DOCUMENT_HIGH_LANGS = ("en",)
+LONG_DOCUMENT_HIGH_MIN_SCORE = .90
+LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE = .70
+
+
+def high_segment_share(result: AggregateResult) -> float:
+    """原始分达到较高门槛的评分段占比；按段计数，不按字数加权。"""
+    if not result.paragraphs:
+        return 0.0
+    return sum(p.score >= DEFAULT_HIGH for p in result.paragraphs) / len(result.paragraphs)
+
 
 def guard_verdict(
     result: AggregateResult, lang: str, calibration: dict, genre: str | None,
@@ -15,11 +28,22 @@ def guard_verdict(
     if result.verdict != "high":
         return result, None
     reason = None
-    if long_document is not None:
+    share = high_segment_share(result) if long_document is not None else None
+    if long_document is not None and (
+            lang not in LONG_DOCUMENT_HIGH_LANGS
+            or result.score < LONG_DOCUMENT_HIGH_MIN_SCORE or share < LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE):
         reason = {
             "code": "long_document_high_guard",
             "observed": long_document["length"], "threshold": long_document["threshold"],
-            "note": "本报告来自超出原长度范围的文档。长文档已分段评分，但整篇较高档尚未验证，保守标为不确定；原始分数和段落档位不变。",
+            "score": result.score, "min_score": LONG_DOCUMENT_HIGH_MIN_SCORE,
+            "high_segment_share": round(share, 4), "min_high_segment_share": LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE,
+            "note": (
+                f"本报告来自超出原长度范围的文档。英文长文档整篇较高需要全文分数至少 {LONG_DOCUMENT_HIGH_MIN_SCORE:.0%}，"
+                f"且至少 {LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE:.0%} 的评分段达到较高；本篇未同时满足，保守标为不确定；原始分数和段落档位不变。"
+                if lang in LONG_DOCUMENT_HIGH_LANGS else
+                "本报告来自超出原长度范围的中文文档。中文长文档的整篇较高未通过验证（人类长论文也会得到高分），"
+                "保守标为不确定；原始分数和段落档位不变。"
+            ),
         }
     elif (lang == "zh" and genre != "paper" and not calibration["applied"]
             and calibration["low"] == DEFAULT_LOW and calibration["high"] == DEFAULT_HIGH
