@@ -5,6 +5,7 @@ from docx import Document
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.sentences import split_sentences
 
 
 def result(**updates):
@@ -43,6 +44,28 @@ def test_unmatched_sentence_snapshot_falls_back_to_complete_paragraph():
     assert data["paragraphs"][0]["text"] in text
     assert "Old pre-edit sentence." not in text
     assert "未完成可对应原文" in text
+
+
+def test_word_matches_normalized_sentence_whitespace_and_preserves_original_text():
+    original = "Dr.\u00a0  Smith reviewed the notes. Dr. Smith reviewed the notes."
+    first, second = split_sentences(original)
+    assert first == second == "Dr. Smith reviewed the notes."
+    data = result(paragraphs=[{"index": 0, "text": original, "score": .92, "verdict": "high", "sentences": [
+        {"text": first, "score": .9, "review": {"state": "reviewed", "note": "Checked", "updated_at": "now"}},
+        {"text": second, "score": .08},
+    ]}])
+    response = TestClient(app).post("/api/reports/word", json={"result": data})
+    assert response.status_code == 200
+    doc = Document(BytesIO(response.content))
+    body = next(p for p in doc.paragraphs if p.text.startswith("Dr.\u00a0"))
+    assert body.text == original
+    assert "F8DAD7" in next(r for r in body.runs if r.text.startswith("Dr.\u00a0"))._r.xml
+    assert "E5EFE8" in next(r for r in body.runs if r.text == second)._r.xml
+    lines = [p.text for p in doc.paragraphs]
+    assert "本段已评分的 2 句中，1 句达到 75%。" in lines
+    assert "分数最高的句子：「Dr. Smith reviewed the notes.」（90.0%）。" in lines
+    assert "人工复核记录" in lines and "Checked" in lines
+    assert not any(line.startswith("未完成可对应原文") for line in lines)
 
 
 def test_word_download_explains_only_high_paragraphs_and_only_matching_sentences():

@@ -1,6 +1,7 @@
 """Render the current result snapshot as an editable, annotated Word report."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from io import BytesIO
 from typing import Annotated, Literal
@@ -169,18 +170,26 @@ def _sentence_band(score: float) -> str:
     return "low" if score < .4 else "high" if score >= .75 else "uncertain"
 
 
+def _find_sentence(body: str, sentence: str, cursor: int = 0) -> re.Match[str] | None:
+    words = sentence.split()
+    if not words:
+        return None
+    return re.compile(r"\s+".join(map(re.escape, words))).search(body, cursor)
+
+
 def _annotated(doc, paragraph: Paragraph) -> list[Sentence]:
     body = paragraph.text if paragraph.text is not None else paragraph.excerpt
     text_parts = []
     cursor = 0
     for sentence in paragraph.sentences or []:
-        start = body.find(sentence.text, cursor) if sentence.text else -1
-        if start < 0:
+        match = _find_sentence(body, sentence.text, cursor)
+        if match is None:
             text_parts = []
             break
+        start, end = match.span()
         text_parts.append((body[cursor:start], None, None))
-        text_parts.append((sentence.text, _sentence_band(sentence.score) if sentence.score is not None else None, sentence.review))
-        cursor = start + len(sentence.text)
+        text_parts.append((body[start:end], _sentence_band(sentence.score) if sentence.score is not None else None, sentence.review))
+        cursor = end
     rendered = doc.add_paragraph()
     if text_parts:
         text_parts.append((body[cursor:], None, None))
@@ -284,7 +293,7 @@ def _language_section(doc, result: LanguageReport):
         doc.add_heading(f"第 {paragraph.index + 1} 段 · {paragraph.score:.1%} · {VERDICT[paragraph.verdict]}", level=3)
         sentences = _annotated(doc, paragraph)
         _paragraph_evidence(doc, paragraph, sentences)
-    reviews = [(p.index, i, s) for p in result.paragraphs for i, s in enumerate(p.sentences or []) if s.review and s.text and s.text in (p.text or p.excerpt)]
+    reviews = [(p.index, i, s) for p in result.paragraphs for i, s in enumerate(p.sentences or []) if s.review and _find_sentence(p.text or p.excerpt, s.text)]
     if reviews:
         doc.add_heading("人工复核记录", level=2)
         doc.add_paragraph("人工备注独立于模型分数；原句上的批注可在 Word 的审阅面板中打开。", style="Caption")
