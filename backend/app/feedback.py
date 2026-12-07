@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -10,6 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Verdict = Literal["low", "uncertain", "high"]
 ExpectedLabel = Literal["human", "ai", "uncertain"]
+MAX_FEEDBACK_BYTES = 64 * 1024 * 1024
+_save_lock = threading.Lock()
+
+
+class FeedbackStoreFull(Exception):
+    pass
 
 
 class ReportedResult(BaseModel):
@@ -64,25 +71,42 @@ def save_feedback(report: FeedbackRequest) -> bool:
     serialized = json.dumps(data, ensure_ascii=True, sort_keys=True, allow_nan=False)
     digest = hashlib.sha256(serialized.encode("ascii")).hexdigest()
     directory = feedback_dir()
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target = directory / f"{digest}.json"
-    if target.exists():
-        return False
-    record = {
+    record = json.dumps({
         "schema_version": 1,
         "id": digest,
         "created_at": datetime.now(timezone.utc).isoformat(),
         **data,
-    }
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as stream:
-        pending = Path(stream.name)
+    }, ensure_ascii=True, indent=2).encode("ascii")
+    with _save_lock:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = directory / f"{digest}.json"
+        if target.exists():
+            return False
+        total = len(record)
+        if total > MAX_FEEDBACK_BYTES:
+            raise FeedbackStoreFull
+        for saved in directory.glob("*.json"):
+            if saved.is_file():
+                try:
+                    total += saved.stat().st_size
+                except FileNotFoundError:
+                    continue
+            if total > MAX_FEEDBACK_BYTES:
+                raise FeedbackStoreFull
+        return _write_report(directory, target, record)
+
+
+def _write_report(directory: Path, target: Path, record: bytes) -> bool:
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write(record)
         try:
-            json.dump(record, stream, ensure_ascii=True, indent=2)
-            stream.close()
-            try:
-                os.link(pending, target)
-            except FileExistsError:
-                return False
-        finally:
+            os.link(pending, target)
+        except FileExistsError:
+            return False
+    finally:
+        if pending is not None:
             pending.unlink()
     return True

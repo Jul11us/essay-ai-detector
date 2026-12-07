@@ -75,6 +75,26 @@ def test_storage_error_does_not_expose_paths(tmp_path, monkeypatch, payload):
     assert str(destination) not in response.text
 
 
+def test_feedback_store_cap_preserves_saved_reports_and_accepts_retries(tmp_path, monkeypatch, payload):
+    destination = tmp_path / "reports"
+    monkeypatch.setenv("DETECTOR_FEEDBACK_DIR", str(destination))
+    with TestClient(app) as client:
+        assert client.post("/api/feedback", json=payload).status_code == 201
+        (report,) = destination.iterdir()
+        stored = report.read_bytes()
+        monkeypatch.setattr("app.feedback.MAX_FEEDBACK_BYTES", len(stored))
+        duplicate = client.post("/api/feedback", json=payload)
+        assert duplicate.json() == {"saved": False}
+        another = {**payload, "expected": "ai"}
+        full = client.post("/api/feedback", json=another)
+        assert full.status_code == 507
+        assert full.json()["error"] == "feedback_store_full"
+        assert list(destination.iterdir()) == [report]
+        assert report.read_bytes() == stored
+        report.unlink()
+        assert client.post("/api/feedback", json=another).status_code == 201
+
+
 def test_promotion_exports_only_approved_text_and_records_current_verdict(tmp_path, monkeypatch, payload):
     destination = tmp_path / "reports"
     monkeypatch.setenv("DETECTOR_FEEDBACK_DIR", str(destination))
