@@ -28,6 +28,30 @@ export async function previewFile(file: File, signal?: AbortSignal): Promise<Fil
 
 export type DetectResult = DetectOk | BilingualOk | DetectErr;
 
+export type FeedbackLabel = "human" | "ai" | "uncertain";
+
+export async function submitFeedback(report: {
+  text: string[];
+  document_length?: number;
+  lang: DetectOk["lang"];
+  scope: "document" | "bilingual_section";
+  expected: FeedbackLabel;
+  result: Pick<DetectOk, "score" | "verdict" | "confidence" | "model_id" | "model_revision"> & {
+    genre?: string | null;
+    adjustment?: string;
+  };
+  note: string;
+  consent: true;
+  app_version: string;
+}): Promise<void> {
+  const response = await fetch("/api/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(report),
+  });
+  if (!response.ok) throw new Error("feedback");
+}
+
 export async function detect(
   args: {
     lang: Lang;

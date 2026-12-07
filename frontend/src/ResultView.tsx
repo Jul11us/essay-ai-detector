@@ -23,6 +23,7 @@ import { ScopeSummary } from "./ScopeSelector";
 import { ReviewSidebar, focusSentence, reviewItems, type ReviewTarget } from "./ReviewSidebar";
 import type { ProcessEvidence } from "./processEvidence";
 import { DraftProcessNote } from "./DraftProcessNote";
+import { FeedbackButton } from "./FeedbackButton";
 
 export { Compare } from "./Compare";
 
@@ -84,6 +85,7 @@ export function ResultCard({
   onSaveVersion,
   active = true,
   locked = false,
+  bilingual = false,
   reviewEpoch,
   onRecheck,
   onScan,
@@ -98,6 +100,7 @@ export function ResultCard({
   onSaveVersion: () => void;
   active?: boolean;
   locked?: boolean;
+  bilingual?: boolean;
   reviewEpoch?: string;
   onRecheck: (index: number, text: string) => Promise<string | null>;
   onScan: (index: number) => Promise<void>;
@@ -126,6 +129,8 @@ export function ResultCard({
   const suspects = topSuspects(data);
   const comp = composition(data);
   const topKeys = new Set(suspects.map((s) => suspectKey(s.paraIndex, s.sentIndex)));
+  const feedbackText = data.paragraphs.map((p) => p.text);
+  const hasFeedbackText = feedbackText.length > 0 && feedbackText.every((p): p is string => !!p);
 
   const headline = {
     low: "AI 写作倾向较低",
@@ -185,6 +190,8 @@ export function ResultCard({
         <button type="button" className="text-btn" disabled={locked} onClick={onSaveVersion}>
           保存当前版本
         </button>
+        {hasFeedbackText && <FeedbackButton key={JSON.stringify([reviewEpoch ?? feedbackText, data.verdict, data.score])}
+          data={data} text={feedbackText} bilingual={bilingual} />}
       </div>
       <div className="result-layout">
         <div className="manuscript">

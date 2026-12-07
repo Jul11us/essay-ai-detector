@@ -1,5 +1,6 @@
-import { render, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { replaceParagraph } from "./aggregate";
 import { ResultCard } from "./ResultView";
 import type { DetectOk } from "./types";
@@ -33,6 +34,77 @@ describe("guard-adjusted result header", () => {
       expect(container.querySelector(".verdict-reasons")).not.toHaveTextContent("但只有");
       expect(container.querySelector(".verdict-reasons")).not.toHaveTextContent("原始分处于中间档");
     }
+  });
+});
+
+describe("misjudgment feedback", () => {
+  const data: DetectOk = {
+    lang: "zh", score: 0.93, verdict: "high", confidence: "medium",
+    char_count: 320, word_count: 0, mixed_variance: false, model_id: "test", model_revision: "test-revision",
+    document_length: 360,
+    explanation: "", basis: "", reading: "", review_risk: "likely_flag",
+    review_label: "", review: "", disclaimer: "",
+    paragraphs: [
+      { index: 0, excerpt: "第一段", text: "第一段正文", char_count: 160, score: .93, verdict: "high" },
+      { index: 1, excerpt: "接续", text: "接续正文", char_count: 160, score: .93, verdict: "high", joins_previous: true },
+      { index: 2, excerpt: "下一段", text: "下一段正文", char_count: 160, score: .93, verdict: "high" },
+    ],
+    ignored: [{ text: "不应保存的参考文献", reason: "test" }],
+  };
+  const props = { processEvidence: { kind: "none" } as const, copied: false, onCopy: vi.fn(), onSaveVersion: vi.fn(),
+    onRecheck: vi.fn(), onScan: vi.fn(), recheckingIndex: null, scanProgress: null };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("requires a label and explicit local consent, then sends only the scored text and feedback", async () => {
+    const user = userEvent.setup();
+    const fetch = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetch);
+    render(<ResultCard {...props} data={data} bilingual />);
+    const button = screen.getByRole("button", { name: "判错了" });
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const submit = screen.getByRole("button", { name: "保存反馈" });
+    expect(submit).toBeDisabled();
+    await user.selectOptions(screen.getByRole("combobox"), "human");
+    await user.type(screen.getByRole("textbox", { name: "补充说明（选填）" }), "课堂写作");
+    expect(submit).toBeDisabled();
+    expect(fetch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox", { name: /同意/ }));
+    await user.click(submit);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toBe("/api/feedback");
+    expect(options.method).toBe("POST");
+    expect(JSON.parse(options.body)).toEqual({
+      text: ["第一段正文", "接续正文", "下一段正文"], document_length: 360, lang: "zh", scope: "bilingual_section",
+      expected: "human", consent: true, note: "课堂写作", app_version: expect.any(String),
+      result: { score: 0.93, verdict: "high", confidence: "medium", model_id: "test", model_revision: "test-revision" },
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("反馈已在本机保存");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+  });
+
+  it("retains feedback for retry after a save fails and clears consent for a new result", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+    const { rerender } = render(<ResultCard {...props} data={data} reviewEpoch="first" />);
+    await user.click(screen.getByRole("button", { name: "判错了" }));
+    await user.selectOptions(screen.getByRole("combobox"), "uncertain");
+    await user.click(screen.getByRole("checkbox", { name: /同意/ }));
+    await user.click(screen.getByRole("button", { name: "保存反馈" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("未能保存反馈");
+    expect(screen.getByRole("checkbox", { name: /同意/ })).toBeChecked();
+    rerender(<ResultCard {...props} data={data} reviewEpoch="second" />);
+    await user.click(screen.getByRole("button", { name: "判错了" }));
+    expect(screen.getByRole("checkbox", { name: /同意/ })).not.toBeChecked();
+  });
+
+  it("does not substitute excerpts when a saved result is missing the scored text", () => {
+    render(<ResultCard {...props} data={{ ...data, paragraphs: [{ ...data.paragraphs[0], text: undefined }] }} />);
+    expect(screen.queryByRole("button", { name: "判错了" })).not.toBeInTheDocument();
   });
 });
 

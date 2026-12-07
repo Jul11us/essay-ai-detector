@@ -1,0 +1,14 @@
+[
+  {
+    "name": "synthetic-hardware-shop",
+    "text": [
+      "On Friday I took the early bus to the hardware shop, mostly because the handle on our kitchen window had fallen off again. The driver knew my uncle and asked if he'd finished painting the stairs. I said no, though I had seen the first coat drying that morning.",
+      "At the shop I bought two screws and a packet of sunflower seeds from the rack by the till. The screws turned out to be too wide. I planted the seeds anyway, in a chipped mixing bowl that my sister had left on the back step."
+    ],
+    "lang": "en",
+    "scope": "document",
+    "expected": "ai",
+    "reported_verdict": "low",
+    "baseline_verdict": "low"
+  }
+]

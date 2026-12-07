@@ -58,6 +58,23 @@ npm --prefix frontend run build
 
 默认的后端测试不加载模型，GitHub Actions（`.github/workflows/ci.yml`）在每次推送和 PR 时跑后端 pytest 与前端测试、构建。安装好中英文权重后，可在 `backend` 目录执行 `..\.venv-detector\Scripts\python.exe -m pytest -q -m golden` 检查固定**合成样本**的分数是否漂移。基线文件由 `backend/golden.py` 生成；它用于回归检查，不是准确率评测。
 
+### 本机误判反馈
+
+在结果页点「判错了」，选择「人写的」「AI 写的」或「不确定」，可补充说明。明确同意后，才会将参与评分的正文、当前分档及模型信息、人工标签和说明保存到本机后端；中英分开检测可分别报告。未参与打分的段落、原文件和修订记录不随反馈保存。反馈不会上传或改变任何分数、分档。
+
+每条反馈是一份 JSON，默认保存在后端用户的 `~/.essay-ai-detector/feedback/`（仓库外）；可用 `DETECTOR_FEEDBACK_DIR` 指定私有目录。重复提交同一报告不会再建文件。报告合计最多 64 MiB，超过上限会拒绝新报告；可直接删除旧文件来清理。Docker 默认保存到容器用户主目录；需要在重建容器后保留时，请将所配置的目录挂载到有写权限的本地卷。不要把此目录放进 Git、镜像构建目录或共享文件夹。
+
+本机保存的同意**不等于**公开或提交到 Git 的授权。维护者可以先取得额外授权、去除姓名等可识别信息，再将审核过的评分段另存为可进入 Git/CI 的 UTF-8 JSON 字符串数组（例如 `["第一段正文", "第二段正文"]`）。数组须与报告的 `text` 数组保留相同的段数及顺序；旧版报告的 `text` 如为字符串，则使用 UTF-8 纯文本。从项目根目录执行（Windows 上换用虚拟环境的 Python 路径）：
+
+```bash
+.venv-detector/bin/python backend/promote_feedback.py /private/report.json \
+  --approved-text /private/reviewed.json --name non-identifying-case-name
+```
+
+脚本使用默认检测模型直接重放获准的评分段，不会再次过滤标题或分段。它记录当前重放分档，并保留原报告分档和人工标签用于审查；不自动复制原正文、备注、时间戳或报告 ID。脱敏、旧版纯文本报告、局部重测或可选英文第二模型等因素可能让重放档位不同于原报告；提交 `backend/tests/feedback_cases.json` 前请核对重放是否能代表该问题。文件内首例是专为测试生成的合成文本，不是教师报告。Golden 测试逐例检查重放分档：待修复和已修复的案例都能发现漂移；刻意修正时人工审查后更新该例基线，不改变准确率门槛。
+
+### 端到端测试
+
 端到端冒烟测试用真实的前端和 FastAPI 接口，只把模型换成确定性的假打分（`backend/e2e_server.py`），所以不需要权重：
 
 ```powershell

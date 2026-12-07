@@ -223,6 +223,7 @@ export default function App() {
       onCopy: detector.copy,
       active: view === "detect",
       locked: locked || detector.rechecking !== null,
+      bilingual: side !== "single",
       reviewEpoch: result?.version_history?.at(-1)?.id,
       onSaveVersion: () => detector.saveVersion(),
       onRecheck: (index: number, draft: string) => detector.recheck(side, data, index, draft),
