@@ -7,7 +7,7 @@ const file = (name:string,text=BODY) => ({name,mimeType:"text/plain",buffer:Buff
 async function ready(page:Page) { await page.goto("/"); await expect(page.getByText("英文可用")).toBeVisible(); }
 async function single(page:Page,name="Original-paper.txt") {
   await page.getByRole("button",{name:"英文",exact:true}).click();
-  await page.locator('.input-panel input[type="file"]').setInputFiles(file(name));
+  await page.locator('.input-panel input[type="file"]:not([webkitdirectory])').setInputFiles(file(name));
   await page.getByRole("button",{name:"开始检测",exact:true}).click();
   await expect(page.locator("button.sent-button").first()).toBeVisible();
 }
@@ -119,7 +119,7 @@ test("results use recorded edits for review without changing the score or verdic
   const second = "At the end of the week, we counted the books that were left and asked everyone how they had found something to read; furthermore, we moved the remaining books to a small shelf beside the library entrance so that other classes could browse them.";
   await page.setViewportSize({width:1440,height:1000}); await ready(page);
   await page.getByRole("button",{name:"英文",exact:true}).click();
-  await page.locator('.input-panel input[type="file"]').setInputFiles(file("Class book swap.txt", first + "\n\n" + second));
+  await page.locator('.input-panel input[type="file"]:not([webkitdirectory])').setInputFiles(file("Class book swap.txt", first + "\n\n" + second));
   await page.getByRole("button",{name:"开始检测",exact:true}).click();
   const result = page.locator(".result");
   const evidence = result.locator(".verdict-reasons + .process-assessment");
@@ -174,7 +174,7 @@ test("bilingual version comparison isolates language scores and restores the ful
 });
 
 test("saved versions stay with their batch file when switching results and refreshing",async({page})=>{
-  await ready(page); await page.locator('.input-panel input[type="file"]').setInputFiles([file("first.txt"),file("second.txt")]);
+  await ready(page); await page.locator('.input-panel input[type="file"]:not([webkitdirectory])').setInputFiles([file("first.txt"),file("second.txt")]);
   await page.getByRole("button",{name:"批量检测 2 个文件",exact:true}).click(); await expect(page.getByText("共 2 个文件 · 完成 2 · 失败 0 · 已取消 0")).toBeVisible();
   await page.getByRole("button",{name:"查看 first.txt 的逐句结果",exact:true}).click(); let p=await panel(page);
   await p.getByLabel("版本名称",{exact:true}).fill("第一份的版本"); await p.getByRole("button",{name:"保存当前版本",exact:true}).click();
