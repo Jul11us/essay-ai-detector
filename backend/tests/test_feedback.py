@@ -1,3 +1,4 @@
+import errno
 import json
 
 import pytest
@@ -122,3 +123,27 @@ def test_promotion_exports_only_approved_text_and_records_current_verdict(tmp_pa
     with pytest.raises(ValueError, match="already exists"):
         promote(report, approved_text, "reviewed-sample", None, fixtures)
     assert fixtures.read_text(encoding="utf-8") == exported
+
+
+def test_promotion_leaves_existing_fixtures_intact_on_partial_write(tmp_path, monkeypatch, payload):
+    destination = tmp_path / "reports"
+    monkeypatch.setenv("DETECTOR_FEEDBACK_DIR", str(destination))
+    with TestClient(app) as client:
+        assert client.post("/api/feedback", json=payload).status_code == 201
+    (report,) = destination.iterdir()
+    approved_text = tmp_path / "approved.txt"
+    approved_text.write_text("approved example", encoding="utf-8")
+    fixtures = tmp_path / "cases.json"
+    original = b"[]\n"
+    fixtures.write_bytes(original)
+    monkeypatch.setattr("promote_feedback.replay", lambda _hub, _case: "low")
+
+    def partial_write(_value, stream, **_kwargs):
+        stream.write('[{"name":')
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr("promote_feedback.json.dump", partial_write)
+    with pytest.raises(OSError, match="No space left"):
+        promote(report, approved_text, "reviewed-sample", None, fixtures)
+    assert fixtures.read_bytes() == original
+    assert set(tmp_path.iterdir()) == {destination, approved_text, fixtures}

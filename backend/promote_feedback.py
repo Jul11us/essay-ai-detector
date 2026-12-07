@@ -1,6 +1,8 @@
 """Record a regression case from a privately reviewed feedback report."""
 import argparse
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -35,6 +37,19 @@ def load_cases(path: Path = CASES_PATH) -> list[RegressionCase]:
     return cases
 
 
+def write_cases(path: Path, cases: list[RegressionCase]) -> None:
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            pending = Path(stream.name)
+            json.dump([case.model_dump(exclude_none=True) for case in cases], stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        os.replace(pending, path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+
+
 def replay(hub: ModelHub, case: RegressionCase) -> Verdict:
     hub.assert_ready(case.lang)
     bilingual = case.scope == "bilingual_section"
@@ -62,8 +77,7 @@ def promote(report_path: Path, approved_text: Path, name: str, hub: ModelHub, pa
         reported_verdict=sample.result.verdict, baseline_verdict=sample.result.verdict,
     )
     case = case.model_copy(update={"baseline_verdict": replay(hub, case)})
-    path.write_text(json.dumps([item.model_dump(exclude_none=True) for item in [*cases, case]],
-                               ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_cases(path, [*cases, case])
     return case
 
 
