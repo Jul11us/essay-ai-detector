@@ -28,6 +28,9 @@ function pstdev(values: number[]): number {
 
 // 与后端 calibration._high_eligible 一致：英文单段达到 400 个已评分字符也可标较高，充分度仍为「低」。
 const SINGLE_PARAGRAPH_MIN_HIGH_CHARS = 400;
+// 与后端 learner_verdict.LONG_DOCUMENT_HIGH_* 一致，见 docs/long-document-calibration.md。
+const LONG_DOCUMENT_HIGH_MIN_SCORE = 0.9;
+const LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE = 0.7;
 
 export function reaggregate(paragraphs: { score: number; char_count: number }[], thresholds?: { low: number; high: number }, lang?: string): {
   score: number;
@@ -162,11 +165,15 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[], documentLength: n
   const longDocument = documentLength > threshold ? { length: documentLength, threshold } : undefined;
   let adjustment: VerdictAdjustment | null = null;
   if (stats.verdict === "high") {
-    if (longDocument) {
+    const share = paragraphs.length ? paragraphs.filter((p) => p.score >= 0.75).length / paragraphs.length : 0;
+    if (longDocument && (stats.score < LONG_DOCUMENT_HIGH_MIN_SCORE || share < LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE)) {
       adjustment = {
         code: "long_document_high_guard", observed: longDocument.length, threshold: longDocument.threshold,
         original_verdict: "high", verdict: "uncertain",
-        note: "本报告来自超出原长度范围的文档。长文档已分段评分，但整篇较高档尚未验证，保守标为不确定；原始分数和段落档位不变。",
+        score: stats.score, min_score: LONG_DOCUMENT_HIGH_MIN_SCORE,
+        high_segment_share: round4(share), min_high_segment_share: LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE,
+        note: `本报告来自超出原长度范围的文档。长文档整篇较高需要全文分数至少 ${Math.round(LONG_DOCUMENT_HIGH_MIN_SCORE * 100)}%，` +
+          `且至少 ${Math.round(LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE * 100)}% 的评分段达到较高；本篇未同时满足，保守标为不确定；原始分数和段落档位不变。`,
       };
     } else if (doc.lang === "zh" && calibration?.genre !== "paper" && !calibration?.applied &&
       stats.confidence === "medium" && stats.score < 0.925) {

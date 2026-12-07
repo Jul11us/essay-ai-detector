@@ -46,7 +46,7 @@ describe("replaceParagraph", () => {
     const threshold = lang === "en" ? 8000 : 10000;
     const part = (index: number, count: number) => {
       const text = lang === "en" ? "word ".repeat(count).trim() : "字".repeat(count);
-      return { index, text, excerpt: text.slice(0, 80), score: 0.99, verdict: "high" as const,
+      return { index, text, excerpt: text.slice(0, 80), score: 0.8, verdict: "high" as const,
         char_count: lang === "en" ? count * 4 : count,
         sentences: [{ text, score: .99, verdict: "high" as const, highlight: null }] };
     };
@@ -63,16 +63,37 @@ describe("replaceParagraph", () => {
   });
 
   it.each(["en", "zh"] as const)("keeps a long %s report from becoming high after a paragraph retest", (lang) => {
-    const part = { index: 0, text: "Body.", excerpt: "Body.", score: 0.95,
+    const part = { index: 0, text: "Body.", excerpt: "Body.", score: 0.85,
       verdict: "high", char_count: 600 } as const;
     const current = { ...doc([part, { ...part, index: 1 }]), lang,
       long_document: { length: 10500, threshold: lang === "en" ? 8000 : 10000 } };
     const next = replaceParagraph(current, 0, doc([part]));
     expect(next).toMatchObject({
-      score: 0.95, verdict: "uncertain", long_document: current.long_document,
+      score: 0.85, verdict: "uncertain", long_document: current.long_document,
       verdict_adjustment: { code: "long_document_high_guard", observed: 10500, threshold: current.long_document.threshold },
     });
     expect(next.paragraphs[0].verdict).toBe("high");
+  });
+
+  it.each(["en", "zh"] as const)("lets a long %s report be high when the long-document rule holds", (lang) => {
+    const sentences = [{ text: "Body.", score: .99, verdict: "high" as const, highlight: null }];
+    const part = (index: number, score: number, chars = 600) => ({ index, text: "Body.", excerpt: "Body.", score,
+      verdict: score >= .75 ? "high" as const : "uncertain" as const, char_count: chars, sentences });
+    const longDocument = { length: 10500, threshold: lang === "en" ? 8000 : 10000 };
+    const uniform = { ...doc([0, 1, 2, 3].map((i) => part(i, .98))), lang, long_document: longDocument };
+    expect(replaceParagraph(uniform, 0, doc([part(0, .98)]))).toMatchObject({
+      verdict: "high", verdict_adjustment: null, long_document: longDocument,
+    });
+    // 3 of 5 segments high: weighted score stays above 90% but the segment share is below 70%.
+    const sparse = { ...doc([part(0, 1, 1000), part(1, 1, 1000), part(2, 1, 1000), part(3, .5, 100), part(4, .9, 100)]),
+      lang, long_document: longDocument };
+    const next = replaceParagraph(sparse, 4, doc([part(4, .5, 100)]));
+    expect(next.score).toBeGreaterThanOrEqual(.9);
+    expect(next).toMatchObject({
+      verdict: "uncertain",
+      verdict_adjustment: { code: "long_document_high_guard", high_segment_share: .6, min_high_segment_share: .7 },
+    });
+    expect(next.paragraphs.map((p) => p.verdict)).toEqual(["high", "high", "high", "uncertain", "uncertain"]);
   });
 
   it.each([
@@ -85,7 +106,7 @@ describe("replaceParagraph", () => {
   ] as const)("uses pre-segmentation lengths for $lang edits", ({
     lang, threshold, oldLength, newLength, scoredLength, priorText, draft, scoredText, charCount,
   }) => {
-    const part = { index: 0, text: scoredText, excerpt: scoredText.slice(0, 80), score: .99,
+    const part = { index: 0, text: scoredText, excerpt: scoredText.slice(0, 80), score: .8,
       verdict: "high" as const, char_count: charCount, source_length: scoredLength,
       sentences: [{ text: scoredText, score: .99, verdict: "high" as const, highlight: null }] };
     const prior = { ...part, text: priorText, excerpt: priorText.slice(0, 80), source_length: oldLength };
