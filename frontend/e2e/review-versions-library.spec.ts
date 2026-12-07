@@ -17,7 +17,9 @@ async function ready(page: Page) {
 }
 async function single(page: Page, name = "Original-paper.txt") {
   await page.getByRole("button", { name: "英文", exact: true }).click();
-  await page.locator('.input-panel input[type="file"]').setInputFiles(file(name));
+  await page
+    .locator('.input-panel input[type="file"]:not([webkitdirectory])')
+    .setInputFiles(file(name));
   await page.getByRole("button", { name: "开始检测", exact: true }).click();
   await expect(page.locator("button.sent-button").first()).toBeVisible();
 }
@@ -246,7 +248,7 @@ test("results use recorded edits for review without changing the score or verdic
   await ready(page);
   await page.getByRole("button", { name: "英文", exact: true }).click();
   await page
-    .locator('.input-panel input[type="file"]')
+    .locator('.input-panel input[type="file"]:not([webkitdirectory])')
     .setInputFiles(file("Class book swap.txt", first + "\n\n" + second));
   await page.getByRole("button", { name: "开始检测", exact: true }).click();
   const result = page.locator(".result");
@@ -346,7 +348,7 @@ test("saved versions stay with their batch file when switching results and refre
 }) => {
   await ready(page);
   await page
-    .locator('.input-panel input[type="file"]')
+    .locator('.input-panel input[type="file"]:not([webkitdirectory])')
     .setInputFiles([file("first.txt"), file("second.txt")]);
   await page.getByRole("button", { name: "批量检测 2 个文件", exact: true }).click();
   await expect(page.getByText("共 2 个文件 · 完成 2 · 失败 0 · 已取消 0")).toBeVisible();

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from io import BytesIO
 from typing import Annotated, Literal
@@ -12,6 +13,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.aggregate import HIGH_SCORE
 
 Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Text = Annotated[str, Field(max_length=60_000)]
@@ -45,11 +48,16 @@ class Review(ReportModel):
     updated_at: Annotated[str, Field(max_length=80)]
 
 
+class Observation(ReportModel):
+    phrase: Annotated[str, Field(max_length=200)]
+
+
 class Sentence(ReportModel):
     text: Text
     score: Probability | None = None
     verdict: Literal["low", "uncertain", "high"] | None = None
     review: Review | None = None
+    observations: Annotated[list[Observation], Field(max_length=24)] = []
 
 
 class Paragraph(ReportModel):
@@ -173,24 +181,32 @@ def _sentence_band(score: float) -> str:
     return "low" if score < 0.4 else "high" if score >= 0.75 else "uncertain"
 
 
-def _annotated(doc, paragraph: Paragraph):
+def _find_sentence(body: str, sentence: str, cursor: int = 0) -> re.Match[str] | None:
+    words = sentence.split()
+    if not words:
+        return None
+    return re.compile(r"\s+".join(map(re.escape, words))).search(body, cursor)
+
+
+def _annotated(doc, paragraph: Paragraph) -> list[Sentence]:
     body = paragraph.text if paragraph.text is not None else paragraph.excerpt
     text_parts = []
     cursor = 0
     for sentence in paragraph.sentences or []:
-        start = body.find(sentence.text, cursor) if sentence.text else -1
-        if start < 0:
+        match = _find_sentence(body, sentence.text, cursor)
+        if match is None:
             text_parts = []
             break
+        start, end = match.span()
         text_parts.append((body[cursor:start], None, None))
         text_parts.append(
             (
-                sentence.text,
+                body[start:end],
                 _sentence_band(sentence.score) if sentence.score is not None else None,
                 sentence.review,
             )
         )
-        cursor = start + len(sentence.text)
+        cursor = end
     rendered = doc.add_paragraph()
     if text_parts:
         text_parts.append((body[cursor:], None, None))
@@ -210,6 +226,39 @@ def _annotated(doc, paragraph: Paragraph):
         )
     if paragraph.sentenceNote:
         doc.add_paragraph(paragraph.sentenceNote, style="Caption")
+    return (paragraph.sentences or []) if text_parts else []
+
+
+def _paragraph_evidence(doc, paragraph: Paragraph, sentences: list[Sentence]):
+    if paragraph.verdict != "high":
+        return
+
+    def quote(text: str) -> str:
+        return "「" + text[:80] + ("…" if len(text) > 80 else "") + "」"
+
+    threshold = f"{HIGH_SCORE:.0%}"
+    doc.add_paragraph().add_run("本段为何判为较高").bold = True
+    doc.add_paragraph(
+        f"本段模型分数 {paragraph.score * 100:.1f}%，达到 {threshold} 的较高门槛。",
+        style="List Bullet",
+    )
+    scored = [(s.score, s) for s in sentences if s.score is not None]
+    if not scored:
+        return
+
+    high = sum(score >= HIGH_SCORE for score, _ in scored)
+    doc.add_paragraph(
+        f"本段已评分的 {len(scored)} 句中，{high} 句达到 {threshold}。", style="List Bullet"
+    )
+    top = sorted(scored, key=lambda pair: pair[0], reverse=True)[: min(high or 1, 2)]
+    excerpts = "；".join(f"{quote(s.text)}（{score * 100:.1f}%）" for score, s in top)
+    doc.add_paragraph(f"分数最高的句子：{excerpts}。", style="List Bullet")
+    phrases = list(dict.fromkeys(m.phrase for _, s in scored for m in s.observations))[:3]
+    if phrases:
+        doc.add_paragraph(
+            f"用语观察（仅供讨论，不是模型打分依据）：{'、'.join(map(quote, phrases))}。",
+            style="List Bullet",
+        )
 
 
 def _scope_section(doc, scope: DetectionScope | None):
@@ -292,12 +341,13 @@ def _language_section(doc, result: LanguageReport):
             f"第 {paragraph.index + 1} 段 · {paragraph.score:.1%} · {VERDICT[paragraph.verdict]}",
             level=3,
         )
-        _annotated(doc, paragraph)
+        sentences = _annotated(doc, paragraph)
+        _paragraph_evidence(doc, paragraph, sentences)
     reviews = [
         (p.index, i, s)
         for p in result.paragraphs
         for i, s in enumerate(p.sentences or [])
-        if s.review and s.text and s.text in (p.text or p.excerpt)
+        if s.review and _find_sentence(p.text or p.excerpt, s.text)
     ]
     if reviews:
         doc.add_heading("人工复核记录", level=2)

@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { replaceParagraph } from "./aggregate";
 import { ResultCard } from "./ResultView";
@@ -78,4 +78,84 @@ describe("guard-adjusted result header", () => {
       }
     },
   );
+});
+
+it("shows paragraph evidence when sentence scores arrive and drops stale evidence after rechecks", () => {
+  const paragraph = {
+    index: 0,
+    text: "Original sentence.",
+    excerpt: "Original sentence.",
+    char_count: 400,
+    score: 0.92,
+    verdict: "high" as const,
+  };
+  const data: DetectOk = {
+    lang: "en",
+    score: 0.92,
+    verdict: "uncertain",
+    confidence: "low",
+    char_count: 400,
+    word_count: 80,
+    mixed_variance: false,
+    model_id: "test",
+    explanation: "",
+    basis: "",
+    reading: "",
+    review_risk: "unclear",
+    review_label: "",
+    review: "",
+    disclaimer: "",
+    paragraphs: [paragraph],
+  };
+  const props = {
+    processEvidence: { kind: "none" } as const,
+    copied: false,
+    onCopy: vi.fn(),
+    onSaveVersion: vi.fn(),
+    onRecheck: vi.fn(),
+    onScan: vi.fn(),
+    recheckingIndex: null,
+    scanProgress: null,
+  };
+  const { container, rerender } = render(<ResultCard {...props} data={data} />);
+  const evidence = () => within(container.querySelector<HTMLElement>(".paragraph-evidence")!);
+  expect(evidence().getAllByRole("listitem")).toHaveLength(1);
+  expect(evidence().getByText("本段模型分数 92.0%，达到 75% 的较高门槛。")).toBeVisible();
+
+  const scored: DetectOk = {
+    ...data,
+    paragraphs: [
+      {
+        ...paragraph,
+        sentences: [
+          {
+            text: paragraph.text,
+            score: 0.8,
+            verdict: "high",
+            highlight: "high",
+            observations: [{ phrase: "Original", count: 1 }],
+          },
+        ],
+      },
+    ],
+  };
+  rerender(<ResultCard {...props} data={scored} />);
+  expect(evidence().getByText("本段已评分的 1 句中，1 句达到 75%。")).toBeVisible();
+  expect(evidence().getByText("分数最高的句子：「Original sentence.」（80.0%）。")).toBeVisible();
+  expect(
+    evidence().getByText("用语观察（仅供讨论，不是模型打分依据）：「Original」。"),
+  ).toBeVisible();
+
+  const edited = { ...paragraph, text: "Edited sentence.", score: 0.8 };
+  const retested = replaceParagraph(scored, 0, { ...data, paragraphs: [edited] });
+  rerender(<ResultCard {...props} data={retested} />);
+  expect(evidence().getAllByRole("listitem")).toHaveLength(1);
+  expect(evidence().getByText("本段模型分数 80.0%，达到 75% 的较高门槛。")).toBeVisible();
+
+  const low = replaceParagraph(retested, 0, {
+    ...data,
+    paragraphs: [{ ...edited, score: 0.2, verdict: "low" }],
+  });
+  rerender(<ResultCard {...props} data={low} />);
+  expect(container.querySelector(".paragraph-evidence")).toBeNull();
 });

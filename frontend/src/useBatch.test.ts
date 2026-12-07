@@ -122,7 +122,7 @@ describe("useBatch", () => {
     expect(accepted).toBe(false);
     expect(result.current.files).toEqual(files);
     expect(result.current.rows).toHaveLength(2);
-    expect(result.current.selectionError).toContain("21 个文件");
+    expect(result.current.selectionError).toContain(`${MAX_BATCH_FILES + 1} 个文件`);
     expect(result.current.selectionError).toContain("本次选择未添加");
   });
   it("ignores late results from a replaced batch", async () => {

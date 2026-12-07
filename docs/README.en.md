@@ -15,7 +15,7 @@
 This work-in-progress site runs locally. Paste text or upload a `.txt`, `.docx`, or text-based PDF to preview extracted content and examine an English or Chinese model signal. Mixed-language documents can be scored by language. Inference runs on your machine; essay text is not sent to a third-party scoring API.
 
 - **Results**: paragraph and sentence highlights, a document overview, and passages to review.
-- **Batch**: up to 20 files at once, scored one by one into a summary table; failures can be retried and the run cancelled.
+- **Batch**: up to 60 files at once, or a whole class folder, scored one by one into a summary table; failures can be retried and the run cancelled; a teacher-readable summary exports straight to Excel.
 - **Review**: a sticky context sidebar, reviewed/pending/needs-revision marks, autosaved notes.
 - **Export**: an editable Word annotation report, HTML, JSON and CSV.
 - **Versions, timeline, task center**: paragraph rechecks are versioned and comparable; actions can be replayed; tasks persist in this browser.

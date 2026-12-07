@@ -381,4 +381,5 @@ class ModelHub:
             ai_index=self._ai_index[lang],
             max_length=self._max_length[lang],
             boundaries=self._boundaries.get(lang),
+            compact_cpu_batches=lang == "en" and self._runtimes["en"] == "pytorch",
         )

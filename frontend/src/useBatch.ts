@@ -35,6 +35,10 @@ export function useBatch(options: RunBatchOptions = {}, taskId: string | null = 
     });
   }, []);
 
+  function rejectSelection(message: string) {
+    setSelectionError(message);
+  }
+
   /** 超出上限时保留原列表，让用户重新选择；不会静默丢弃文件。 */
   function setFiles(next: File[]): boolean {
     if (next.length > MAX_BATCH_FILES) {
@@ -162,6 +166,7 @@ export function useBatch(options: RunBatchOptions = {}, taskId: string | null = 
     stopping,
     selectionError,
     setFiles,
+    rejectSelection,
     start,
     retry,
     retryFailed,

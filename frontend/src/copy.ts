@@ -1,4 +1,5 @@
 import { composition, spanPlace } from "./composition";
+import { PARAGRAPH_EVIDENCE_HEADING, paragraphEvidence } from "./paragraphEvidence";
 import type { Confidence, DetectOk, Lang, Verdict } from "./types";
 
 /**
@@ -127,6 +128,9 @@ export function formatResult(r: DetectOk): string {
     lines.push(
       `第${p.index + 1}段 ${formatPercent(p.score)}% ${VERDICT_LABEL[p.verdict]}${note}：${p.excerpt}`,
     );
+    const evidence = paragraphEvidence(p);
+    if (evidence.length)
+      lines.push(`  ${PARAGRAPH_EVIDENCE_HEADING}：`, ...evidence.map((item) => `  - ${item}`));
   }
   return lines.join("\n");
 }

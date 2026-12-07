@@ -1,5 +1,7 @@
 import type { Outcome } from "./aggregate";
-import type { BatchRow } from "./batch";
+import { batchVerdictCounts, type BatchRow } from "./batch";
+import { AI_SCORE_NOTE, CONF_LABEL, VERDICT_LABEL } from "./copy";
+import { LANGUAGE_LABEL } from "./languageHint";
 import { downloadText } from "./download";
 import type { BilingualOk, DetectOk } from "./types";
 import { isBilingual, isSectionErr } from "./types";
@@ -155,5 +157,101 @@ export function buildBatchCsv(rows: BatchRow[]): string {
       row.message ?? "",
     ]);
   }
+  return toCsv(output);
+}
+
+const SUMMARY_HEADER = [
+  "序号",
+  "文件",
+  "状态",
+  "语言",
+  "AI 倾向分数（模型原始分数，%）",
+  "档位",
+  "文本充分度",
+  "已评分字符",
+  "说明",
+];
+const SUMMARY_STATUS: Record<BatchRow["status"], string> = {
+  queued: "未检测",
+  running: "未完成",
+  done: "完成",
+  error: "失败",
+  cancelled: "已取消",
+};
+const PART_LABEL = { en: "英文", zh: "中文" } as const;
+// 保持数字，Excel 才能按分数排序。
+const percent = (score: number) => Number((score * 100).toFixed(1));
+
+/** 给老师看的汇总表：中文表头和档位，每个文件一个序号，混合文件按语言分行；末尾附档位计数。 */
+export function buildClassSummaryCsv(rows: BatchRow[]): string {
+  const output: Cell[][] = [SUMMARY_HEADER];
+  rows.forEach((row, i) => {
+    const n = i + 1;
+    const result = row.result;
+    if (result && isBilingual(result)) {
+      const parts = (["en", "zh"] as const).flatMap((lang) => {
+        const part = result[lang];
+        return part ? [{ lang, part }] : [];
+      });
+      const scored = parts.some(({ part }) => !isSectionErr(part));
+      for (const { lang, part } of parts) {
+        output.push(
+          isSectionErr(part)
+            ? [
+                n,
+                row.name,
+                scored ? "部分完成" : "失败",
+                PART_LABEL[lang],
+                "",
+                "",
+                "",
+                "",
+                part.message,
+              ]
+            : [
+                n,
+                row.name,
+                row.status === "done" ? "完成" : "部分完成",
+                PART_LABEL[lang],
+                percent(part.score),
+                VERDICT_LABEL[part.verdict],
+                CONF_LABEL[part.confidence],
+                part.char_count,
+                "",
+              ],
+        );
+      }
+      if (parts.length) return;
+    }
+    const data = row.result && !isBilingual(row.result) ? row.result : undefined;
+    const lang = data?.lang ?? row.lang;
+    output.push([
+      n,
+      row.name,
+      data ? SUMMARY_STATUS.done : SUMMARY_STATUS[row.status],
+      lang ? LANGUAGE_LABEL[lang] : "",
+      data ? percent(data.score) : "",
+      data ? VERDICT_LABEL[data.verdict] : "",
+      data ? CONF_LABEL[data.confidence] : "",
+      data?.char_count ?? "",
+      row.message ?? "",
+    ]);
+  });
+  const counts = batchVerdictCounts(rows);
+  output.push(
+    [],
+    [
+      "汇总",
+      `共 ${rows.length} 个文件`,
+      `较高 ${counts.high}`,
+      `不确定 ${counts.uncertain}`,
+      `较低 ${counts.low}`,
+      `未出分 ${counts.unscored}`,
+    ],
+    [
+      "说明",
+      `${AI_SCORE_NOTE}混合文件按两种语言中较高的档位计数。模型原始分数不能据此认定文字来源，请结合原文复核。`,
+    ],
+  );
   return toCsv(output);
 }

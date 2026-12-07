@@ -8,7 +8,7 @@ This work-in-progress site runs locally. Paste text or upload a `.txt`, `.docx`,
 
 ## Batch detection
 
-Batch runs retain completed results and local paragraph edits. Retry one failed file or all failures, cancel remaining files and continue later, and filter/sort the summary. Each file gets an automatic English, Chinese or bilingual language hint; unfinished files also allow a manual language choice. The 20-file limit rejects an oversized selection with a clear message instead of dropping files.
+Batch runs retain completed results and local paragraph edits. Retry one failed file or all failures, cancel remaining files and continue later, and filter/sort the summary. Each file gets an automatic English, Chinese or bilingual language hint; unfinished files also allow a manual language choice. Choose a whole class folder to queue every TXT/DOCX/PDF inside it (hidden and Word temp files are skipped; subfolder names prefix file names). Export a teacher-readable summary table (Chinese headers and labels, one number per file, verdict counts per file; opens directly in Excel) or the raw per-language CSV. The 60-file limit rejects an oversized selection with a clear message instead of dropping files.
 
 ## Sample evaluation
 

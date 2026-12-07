@@ -1419,6 +1419,18 @@ summary {
   overflow-wrap: anywhere;
   margin: 14px 0 8px;
 }
+.paragraph-evidence {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.paragraph-evidence ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
 .para-edit {
   margin: 14px 0 8px;
   min-height: 150px;

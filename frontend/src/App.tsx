@@ -11,6 +11,7 @@ import { canSubmit } from "./copy";
 import { EXAMPLES } from "./examples";
 import { suggestLanguage } from "./languageHint";
 import { useBatch } from "./useBatch";
+import { folderEssays } from "./batch";
 import { useDetector } from "./useDetector";
 import { useFileInput } from "./useFileInput";
 import { useModelStatus } from "./useModelStatus";
@@ -163,8 +164,8 @@ export default function App() {
   };
 
   // 选一个文件走单篇流程（先预览）；选多个走批量流程（逐个检测，汇总成表）。
-  const onFiles = (list: File[]) => {
-    if (list.length > 1) {
+  const onFiles = (list: File[], asBatch = false) => {
+    if (list.length > 1 || (asBatch && list.length)) {
       if (!batch.setFiles(list)) return;
       setBatchTaskId(null);
       setSingleTaskId(null);
@@ -177,6 +178,15 @@ export default function App() {
     setSingleTaskId(null);
     batch.setFiles([]);
     onFile(list[0] ?? null);
+  };
+
+  const onFolder = (list: File[]) => {
+    const essays = folderEssays(list);
+    if (!essays.length) {
+      batch.rejectSelection("这个文件夹里没有 TXT / DOCX / PDF 文件。本次选择未添加。");
+      return;
+    }
+    onFiles(essays, true);
   };
 
   const onSubmit = async () => {
@@ -451,6 +461,7 @@ export default function App() {
               locked={locked}
               batchFiles={batch.files}
               onFiles={onFiles}
+              onFolder={onFolder}
               batchRunning={batch.running}
               batchSelectionError={batch.selectionError}
               batchPending={batchPending}

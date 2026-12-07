@@ -78,4 +78,9 @@ describe("BatchPanel", () => {
     expect(screen.getByRole("row", { name: /mixed.txt/ })).toHaveTextContent("部分完成");
     expect(screen.getByText("英文 42.0%")).toBeInTheDocument();
   });
+  it("shows per-file verdict counts", () => {
+    render(<BatchPanel {...props()} rows={rows} />);
+    expect(screen.getByText(/较高 0 · 不确定 2 · 较低 0 · 未出分 1/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "导出汇总表（Excel）" })).toBeInTheDocument();
+  });
 });

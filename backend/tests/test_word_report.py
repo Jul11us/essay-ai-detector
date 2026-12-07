@@ -5,6 +5,7 @@ from docx import Document
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.sentences import split_sentences
 
 
 def result(**updates):
@@ -65,6 +66,94 @@ def test_unmatched_sentence_snapshot_falls_back_to_complete_paragraph():
     assert "未完成可对应原文" in text
 
 
+def test_word_matches_normalized_sentence_whitespace_and_preserves_original_text():
+    original = "Dr.\u00a0  Smith reviewed the notes. Dr. Smith reviewed the notes."
+    first, second = split_sentences(original)
+    assert first == second == "Dr. Smith reviewed the notes."
+    data = result(
+        paragraphs=[
+            {
+                "index": 0,
+                "text": original,
+                "score": 0.92,
+                "verdict": "high",
+                "sentences": [
+                    {
+                        "text": first,
+                        "score": 0.9,
+                        "review": {"state": "reviewed", "note": "Checked", "updated_at": "now"},
+                    },
+                    {"text": second, "score": 0.08},
+                ],
+            }
+        ]
+    )
+    response = TestClient(app).post("/api/reports/word", json={"result": data})
+    assert response.status_code == 200
+    doc = Document(BytesIO(response.content))
+    body = next(p for p in doc.paragraphs if p.text.startswith("Dr.\u00a0"))
+    assert body.text == original
+    assert "F8DAD7" in next(r for r in body.runs if r.text.startswith("Dr.\u00a0"))._r.xml
+    assert "E5EFE8" in next(r for r in body.runs if r.text == second)._r.xml
+    lines = [p.text for p in doc.paragraphs]
+    assert "本段已评分的 2 句中，1 句达到 75%。" in lines
+    assert "分数最高的句子：「Dr. Smith reviewed the notes.」（90.0%）。" in lines
+    assert "人工复核记录" in lines and "Checked" in lines
+    assert not any(line.startswith("未完成可对应原文") for line in lines)
+
+
+def test_word_download_explains_only_high_paragraphs_and_only_matching_sentences():
+    data = result()
+    original = data["paragraphs"][0]
+    data["paragraphs"] = [
+        {
+            **original,
+            "verdict": "high",
+            "score": 0.92,
+            "sentences": [
+                {
+                    "text": "First text.",
+                    "score": 0.8,
+                    "observations": [{"phrase": "First", "count": 1}],
+                },
+                {"text": "Second text.", "score": None},
+                {
+                    "text": "Unscored end.",
+                    "score": 0.9,
+                    "observations": [{"phrase": "First", "count": 2}],
+                },
+            ],
+        },
+        {**original, "index": 1},
+        {
+            **original,
+            "index": 2,
+            "verdict": "high",
+            "score": 0.75,
+            "sentences": [
+                {"text": "Old pre-edit sentence.", "score": 0.95},
+            ],
+        },
+        {**original, "index": 3, "verdict": "high", "score": 0.81, "sentences": None},
+    ]
+    response = TestClient(app).post("/api/reports/word", json={"result": data})
+    assert response.status_code == 200
+    text = [p.text for p in Document(BytesIO(response.content)).paragraphs]
+    heading = "本段为何判为较高"
+    assert text.count(heading) == 3
+    start = text.index(heading)
+    assert text[start + 1 : start + 5] == [
+        "本段模型分数 92.0%，达到 75% 的较高门槛。",
+        "本段已评分的 2 句中，2 句达到 75%。",
+        "分数最高的句子：「Unscored end.」（90.0%）；「First text.」（80.0%）。",
+        "用语观察（仅供讨论，不是模型打分依据）：「First」。",
+    ]
+    assert "本段模型分数 75.0%，达到 75% 的较高门槛。" in text
+    assert "本段模型分数 81.0%，达到 75% 的较高门槛。" in text
+    assert sum(line.startswith("本段已评分的") for line in text) == 1
+    assert all("Old pre-edit sentence." not in line for line in text)
+
+
 def test_bilingual_partial_failure_is_kept_in_merged_word():
     data = {
         "lang": "bi",
@@ -76,6 +165,35 @@ def test_bilingual_partial_failure_is_kept_in_merged_word():
     assert response.status_code == 200
     text = "\n".join(p.text for p in Document(BytesIO(response.content)).paragraphs)
     assert "英文部分" in text and "中文部分" in text and "中文正文过短" in text
+
+
+def test_word_quotes_only_high_sentences_or_the_top_one_when_none_qualify():
+    data = result()
+    original = data["paragraphs"][0]
+    data["paragraphs"] = [
+        {
+            **original,
+            "index": i,
+            "score": 0.92,
+            "verdict": "high",
+            "sentences": [
+                {"text": "First text.", "score": 0.7499},
+                {"text": "Second text.", "score": second_score},
+            ],
+        }
+        for i, second_score in enumerate((0.75, 0.08))
+    ]
+    response = TestClient(app).post("/api/reports/word", json={"result": data})
+    assert response.status_code == 200
+    lines = [p.text for p in Document(BytesIO(response.content)).paragraphs]
+    assert [line for line in lines if line.startswith("本段已评分的")] == [
+        "本段已评分的 2 句中，1 句达到 75%。",
+        "本段已评分的 2 句中，0 句达到 75%。",
+    ]
+    assert [line for line in lines if line.startswith("分数最高的句子")] == [
+        "分数最高的句子：「Second text.」（75.0%）。",
+        "分数最高的句子：「First text.」（75.0%）。",
+    ]
 
 
 def test_paste_advisory_is_separate_from_the_model_verdict():

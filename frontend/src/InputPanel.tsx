@@ -2,6 +2,7 @@ import { useRef, type ClipboardEvent, type ChangeEvent, type RefObject } from "r
 import type { FilePreview } from "./api";
 import { canSubmit, formatElapsed } from "./copy";
 import type { DraftField } from "./draftProcess";
+import { MAX_BATCH_FILES } from "./batch";
 import { LANGUAGE_LABEL } from "./languageHint";
 import type { Lang, Status } from "./types";
 import { ScopeSelector } from "./ScopeSelector";
@@ -33,6 +34,7 @@ export type InputPanelProps = {
   locked: boolean;
   batchFiles: File[];
   onFiles: (files: File[]) => void;
+  onFolder: (files: File[]) => void;
   batchRunning: boolean;
   batchSelectionError: string | null;
   batchPending: number;
@@ -69,6 +71,7 @@ export function InputPanel({
   locked,
   batchFiles,
   onFiles,
+  onFolder,
   batchRunning,
   batchSelectionError,
   batchPending,
@@ -79,6 +82,11 @@ export function InputPanel({
   onCancel,
 }: InputPanelProps) {
   const restoreDraftFocus = useRef(false);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const setFolderInput = (node: HTMLInputElement | null) => {
+    folderInputRef.current = node;
+    node?.setAttribute("webkitdirectory", "");
+  };
   const focusRestoredDraft = (node: HTMLTextAreaElement | null) => {
     if (node && restoreDraftFocus.current) {
       restoreDraftFocus.current = false;
@@ -171,6 +179,14 @@ export function InputPanel({
             )}
             {!hasFile && <span className="entry-or">或</span>}
             {uploadButton}
+            <button
+              type="button"
+              className="editor-upload"
+              disabled={locked}
+              onClick={() => folderInputRef.current?.click()}
+            >
+              选择文件夹
+            </button>
             <span className="editor-formats">TXT / DOCX / PDF · 可多选</span>
           </div>
           <input
@@ -185,6 +201,18 @@ export function InputPanel({
               e.currentTarget.value = "";
             }}
             onChange={(e) => onFiles(Array.from(e.target.files ?? []))}
+          />
+          <input
+            ref={setFolderInput}
+            className="editor-file-input"
+            aria-label="选择文件夹（批量检测其中的 .txt / .docx / .pdf）"
+            type="file"
+            multiple
+            disabled={locked}
+            onClick={(e) => {
+              e.currentTarget.value = "";
+            }}
+            onChange={(e) => onFolder(Array.from(e.target.files ?? []))}
           />
           {showSuggestion && !inBatch && (
             <p className="language-hint">
@@ -296,7 +324,8 @@ export function InputPanel({
                 清除这 {batchFiles.length} 个文件
               </button>
               <p>
-                每批最多 20 个文件。根据每篇提取的正文自动识别中英文；混合文件分开出分。
+                每批最多 {MAX_BATCH_FILES}{" "}
+                个文件，可直接选择全班作文所在的文件夹。根据每篇提取的正文自动识别中英文；混合文件分开出分。
                 逐个排队运行，可取消后续文件、单独重试失败文件，完成结果会保留。
               </p>
             </div>
@@ -395,8 +424,8 @@ export function InputPanel({
         <details className="upload-help">
           <summary>上传说明</summary>
           <p>
-            支持 TXT、Word（.docx）和文字版 PDF。可多选，每批最多 20 个文件。扫描版 PDF
-            读不出文字，会直接提示你换文字版。
+            支持 TXT、Word（.docx）和文字版 PDF。可多选或选择整个文件夹，每批最多 {MAX_BATCH_FILES}{" "}
+            个文件。扫描版 PDF 读不出文字，会直接提示你换文字版。
           </p>
         </details>
       </div>
