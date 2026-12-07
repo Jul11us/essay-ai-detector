@@ -615,4 +615,12 @@ describe("App 批量流程", () => {
     await userEvent.upload(screen.getByLabelText(/选择文件夹/), [new File(["x"], "名单.xlsx"), new File(["x"], ".DS_Store")]);
     expect(await screen.findByRole("alert")).toHaveTextContent("没有 TXT / DOCX / PDF 文件");
   });
+
+  it("选择只有一篇作文的文件夹时仍按批量处理", async () => {
+    stubFetch(async () => jsonResponse(READY));
+    render(<App />);
+    await screen.findByText(/中英文模型均已就绪/);
+    await userEvent.upload(screen.getByLabelText(/选择文件夹/), [new File(["essay"], "张三.txt", { type: "text/plain" })]);
+    expect(await screen.findByText("批量检测 · 1 个文件")).toBeInTheDocument();
+  });
 });
