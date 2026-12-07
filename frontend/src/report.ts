@@ -6,6 +6,7 @@ import { composition, spanPlace } from "./composition";
 import { downloadText } from "./download";
 import { REVIEW_LABEL } from "./reviews";
 import { draftProcessNote } from "./draftProcess";
+import { PARAGRAPH_EVIDENCE_HEADING, paragraphEvidence } from "./paragraphEvidence";
 
 function draftProcessHtml(evidence: DetectOk["draft_process"]) {
   if (!evidence) return "";
@@ -86,7 +87,11 @@ function sectionHtml(data: DetectOk): string {
             .join(" ")
         : esc(p.text || p.excerpt);
       const notes = (p.sentences || []).filter((s) => s.review).map((s) => `<blockquote><strong>人工复核：${REVIEW_LABEL[s.review!.state]}</strong><p>${esc(s.text)}</p><p>${esc(s.review!.note || "未填写备注")}</p></blockquote>`).join("");
-      return `<section class="para"><h3>第 ${p.index + 1} 段 · ${formatPercent(p.score)}% · ${VERDICT_LABEL[p.verdict]}</h3><p>${body}</p>${notes}</section>`;
+      const evidence = paragraphEvidence(p);
+      const evidenceHtml = evidence.length
+        ? `<div class="paragraph-evidence"><strong>${PARAGRAPH_EVIDENCE_HEADING}</strong><ul>${evidence.map((item) => `<li>${esc(item)}</li>`).join("")}</ul></div>`
+        : "";
+      return `<section class="para"><h3>第 ${p.index + 1} 段 · ${formatPercent(p.score)}% · ${VERDICT_LABEL[p.verdict]}</h3><p>${body}</p>${evidenceHtml}${notes}</section>`;
     })
     .join("");
   const rhythm = data.rhythm
@@ -148,6 +153,8 @@ const STYLE = `
   .suspects strong { color: #a33835; }
   .para { margin: 1.5rem 0; }
   .para p { font: 16px/1.95 "Georgia", "Songti SC", "SimSun", serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .paragraph-evidence { border-left: 2px solid #d9dee8; padding-left: 12px; margin: 12px 0; overflow-wrap: anywhere; }
+  .paragraph-evidence ul { margin: 4px 0 0; padding-left: 20px; }
   .model { overflow-wrap: anywhere; font-size: 12px; color: #596579; }
   ul { padding-left: 1.1rem; }
   @media (max-width: 560px) { main { margin: 16px auto; padding: 20px; } .bar-row { grid-template-columns: 5rem 1fr 3rem; font-size: 12px; } }

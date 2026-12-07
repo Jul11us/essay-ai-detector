@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { batchParts, initialRows, runBatch, type BatchRow } from "./batch";
-import { buildBatchCsv } from "./export";
+import { batchParts, batchVerdictCounts, folderEssays, initialRows, runBatch, type BatchRow } from "./batch";
+import { buildBatchCsv, buildClassSummaryCsv } from "./export";
 import type { BilingualOk, DetectOk } from "./types";
 
 const OK = { score: 0.42, verdict: "uncertain", confidence: "medium", lang: "en", char_count: 900, paragraphs: [] } as unknown as DetectOk;
@@ -175,5 +175,57 @@ describe("initialRows / buildBatchCsv", () => {
       "mixed.txt,done,en,0.42,uncertain,medium,900,",
       "mixed.txt,error,zh,,,,,中文模型未就绪",
     ]);
+  });
+});
+
+const inFolder = (path: string) => {
+  const f = new File(["essay"], path.split("/").pop() ?? path, { type: "text/plain" });
+  Object.defineProperty(f, "webkitRelativePath", { value: path });
+  return f;
+};
+
+describe("folderEssays", () => {
+  it("keeps supported essays in natural order and skips hidden, temporary and other files", () => {
+    const picked = folderEssays([
+      inFolder("班级/10 王五.docx"), inFolder("班级/2 李四.pdf"), inFolder("班级/1 张三.TXT"),
+      inFolder("班级/.DS_Store"), inFolder("班级/~$1 张三.docx"), inFolder("班级/成绩.xlsx"), inFolder("班级/.hidden/x.txt"),
+    ]);
+    expect(picked.map((f) => f.name)).toEqual(["1 张三.TXT", "2 李四.pdf", "10 王五.docx"]);
+  });
+  it("prefixes subfolder names so same-named essays stay distinct", () => {
+    const picked = folderEssays([inFolder("班级/张三/作文.docx"), inFolder("班级/李四/作文.docx")]);
+    expect(picked.map((f) => f.name)).toEqual(["张三/作文.docx", "李四/作文.docx"].sort((a, b) => a.localeCompare(b, "zh-CN")));
+    expect(picked[0].size).toBe(5);
+  });
+});
+
+describe("buildClassSummaryCsv", () => {
+  const rows: BatchRow[] = [
+    { name: "1 张三.docx", status: "done", lang: "en", result: { ...OK, score: 0.9, verdict: "high", confidence: "high" } },
+    { name: "2 李四.txt", status: "done", lang: "bi", result: BI },
+    { name: "3 王五.pdf", status: "error", message: "扫描版 PDF" },
+    { name: "4 赵六.txt", status: "cancelled", message: "已取消" },
+  ];
+  it("uses Chinese labels, one number per file and per-language rows", () => {
+    const lines = buildClassSummaryCsv(rows).trim().split("\r\n");
+    expect(lines[0]).toBe("序号,文件,状态,语言,AI 率（模型估计，%）,档位,文本充分度,已评分字符,说明");
+    expect(lines[1]).toBe("1,1 张三.docx,完成,英文,90,较高,高,900,");
+    expect(lines[2]).toBe("2,2 李四.txt,完成,英文,42,不确定,中,900,");
+    expect(lines[3]).toBe("2,2 李四.txt,完成,中文,70,不确定,中,900,");
+    expect(lines[4]).toBe("3,3 王五.pdf,失败,,,,,,扫描版 PDF");
+    expect(lines[5]).toBe("4,4 赵六.txt,已取消,,,,,,已取消");
+    expect(lines[7]).toBe("汇总,共 4 个文件,较高 1,不确定 1,较低 0,未出分 2");
+  });
+  it("keeps tiny scores numeric so spreadsheets sort them", () => {
+    expect(buildClassSummaryCsv([{ name: "a.txt", status: "done", result: { ...OK, score: 0.0001, verdict: "low" } }])).toContain("1,a.txt,完成,英文,0,较低");
+  });
+  it("marks a mixed file with one failed language as partial", () => {
+    const csv = buildClassSummaryCsv([{ name: "mixed.txt", status: "error", lang: "bi", result: { ...BI, zh: { error: "not_ready", message: "中文模型未就绪" } } }]);
+    expect(csv).toContain("1,mixed.txt,部分完成,英文,42,不确定");
+    expect(csv).toContain("1,mixed.txt,部分完成,中文,,,,,中文模型未就绪");
+  });
+  it("counts a mixed file by its higher verdict", () => {
+    expect(batchVerdictCounts([{ name: "m.txt", status: "done", result: { ...BI, zh: { ...ZH, verdict: "high" } } }]))
+      .toEqual({ high: 1, uncertain: 0, low: 0, unscored: 0 });
   });
 });

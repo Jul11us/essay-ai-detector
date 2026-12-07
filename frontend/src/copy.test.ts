@@ -55,6 +55,24 @@ describe("verdictReasons", () => {
     }
   });
 
+  it("copies evidence only beneath the corresponding high paragraph", () => {
+    const paragraph = data.paragraphs[0];
+    const copied = formatResult({ ...data, paragraphs: [
+      { ...paragraph, sentences: [{ text: "Original sentence.", score: .8, verdict: "high", highlight: "high",
+        observations: [{ phrase: "Original", count: 1 }] }] },
+      { ...paragraph, index: 1, excerpt: "Other paragraph", score: .1, verdict: "low" },
+    ] });
+    expect(copied.split("\n").slice(-7)).toEqual([
+      "第1段 95.0% 较高：text",
+      "  本段为何判为较高：",
+      "  - 本段模型分数 95.0%，达到 75% 的较高门槛。",
+      "  - 本段已评分的 1 句中，1 句达到 75%。",
+      "  - 分数最高的句子：「Original sentence.」（80.0%）。",
+      "  - 用语观察（仅供讨论，不是模型打分依据）：「Original」。",
+      "第2段 10.0% 较低：Other paragraph",
+    ]);
+  });
+
   it.each(["en", "zh"] as const)("uses the %s guard reason in copied and HTML reports, including after retests", (lang) => {
     const paragraph = { ...data.paragraphs[0], char_count: 400, score: .92,
       sentences: [{ text: "Sentence.", score: .1, verdict: null, highlight: null }] };

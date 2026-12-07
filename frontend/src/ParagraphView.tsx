@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { suspectKey } from "./aggregate";
 import { VERDICT_LABEL, formatPercent } from "./copy";
 import { paraDomId, sentenceDomId } from "./domIds";
+import { PARAGRAPH_EVIDENCE_HEADING, paragraphEvidence } from "./paragraphEvidence";
 import type { ParagraphHit } from "./types";
 import type { ReviewTarget } from "./ReviewSidebar";
 import { REVIEW_LABEL } from "./reviews";
@@ -58,6 +59,7 @@ export function Para({
   const wasEditing = useRef(false);
   const [draft, setDraft] = useState(para.text || para.excerpt);
   const [localError, setLocalError] = useState<string | null>(null);
+  const evidence = editing ? [] : paragraphEvidence(para);
   const located = (para.sentences ?? []).some((s) => s.score != null);
   // undefined 表示还在排队或正在跑；null / [] 是被跳过或失败了，给个按钮手动再来。
   const canLocate = !located && para.sentences !== undefined;
@@ -101,6 +103,10 @@ export function Para({
       ) : (
         <ParagraphBody para={para} lang={lang} topKeys={topKeys} selected={selected} onSelect={onSelect} />
       )}
+      {evidence.length > 0 && <div className="paragraph-evidence">
+        <strong>{PARAGRAPH_EVIDENCE_HEADING}</strong>
+        <ul>{evidence.map((item) => <li key={item}>{item}</li>)}</ul>
+      </div>}
       {para.sentenceNote && <p className="fine">{para.sentenceNote}</p>}
       <div className="para-actions">
         {editing ? (

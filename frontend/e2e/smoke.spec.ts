@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 // 假模型：段落里有 "Furthermore" / "此外" 就给高分，否则低分（见 backend/e2e_server.py）。
@@ -40,6 +43,10 @@ test("short high-score text leads with uncertainty and explains why", async ({ p
   await expect(page.locator(".result-raw-score")).toHaveText("模型原始分：95.0%");
   await expect(page.locator(".verdict-reasons")).toContainText("未判为较高");
   await expect(page.locator(".verdict-reasons")).toContainText("1 个段落");
+  const evidence = page.locator(".para.high .paragraph-evidence");
+  await expect(evidence).toContainText("本段模型分数 95.0%，达到 75% 的较高门槛。");
+  await expect(evidence).toContainText("分数最高的句子：「Furthermore");
+  await expect(evidence).not.toContainText("8.0%");
 });
 
 test("clipboard paste followed by local rewording adds only a process advisory", async ({ page, context }) => {
@@ -107,7 +114,7 @@ test("too-short text is rejected with a readable message", async ({ page }) => {
 test("uploaded .txt is previewed before it is scored", async ({ page }) => {
   await ready(page);
   await pickLanguage(page, "英文");
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles({
     name: "essay.txt",
     mimeType: "text/plain",
     buffer: Buffer.from(EN_TEXT, "utf-8"),
@@ -155,7 +162,7 @@ test("result can be exported as JSON and CSV", async ({ page }) => {
 test("several files are scored one by one and each can be opened", async ({ page }) => {
   await ready(page);
   await pickLanguage(page, "英文");
-  await page.locator('input[type="file"]').setInputFiles([
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles([
     { name: "flagged.txt", mimeType: "text/plain", buffer: Buffer.from(EN_FLAGGED + " " + EN_PLAIN) },
     { name: "plain.txt", mimeType: "text/plain", buffer: Buffer.from(EN_PLAIN + " " + EN_PLAIN) },
     { name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") },
@@ -180,7 +187,7 @@ test("several files are scored one by one and each can be opened", async ({ page
   await expect(flagged).toHaveAttribute("aria-current", "true");
 
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出全部汇总 CSV" }).click();
+  await page.getByRole("button", { name: "导出原始数据 CSV" }).click();
   const csv = await streamToString(await (await download).createReadStream());
   expect(csv).toContain("flagged.txt,done,en");
   expect(csv).toContain("broken.pdf,error");
@@ -191,7 +198,7 @@ test("batch retains paragraph rechecks when switching files and exporting the su
   await pickLanguage(page, "英文");
   const flaggedText = `${EN_FLAGGED} ${EN_PLAIN}`;
   const editedText = flaggedText.replace("Furthermore, the", "The");
-  await page.locator('input[type="file"]').setInputFiles([
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles([
     { name: "flagged.txt", mimeType: "text/plain", buffer: Buffer.from(flaggedText) },
     { name: "plain.txt", mimeType: "text/plain", buffer: Buffer.from(`${EN_PLAIN} ${EN_PLAIN}`) },
   ]);
@@ -213,7 +220,7 @@ test("batch retains paragraph rechecks when switching files and exporting the su
   await expect(page.getByRole("table").getByRole("row", { name: /flagged\.txt/ })).toContainText("8.0%");
 
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出全部汇总 CSV" }).click();
+  await page.getByRole("button", { name: "导出原始数据 CSV" }).click();
   const csv = await streamToString(await (await download).createReadStream());
   expect(csv).toContain("flagged.txt,done,en,0.08,low");
 });
@@ -221,7 +228,7 @@ test("batch retains paragraph rechecks when switching files and exporting the su
 test("batch automatically identifies English, Chinese and mixed files without a language choice", async ({ page }) => {
   await ready(page);
   const chinese = "上周末我和朋友在校园里散步，路过图书馆时看见门口摆着几箱旧书。我们停下来挑了两本小说，后来坐在湖边讨论了故事里的主人公。天气忽然变冷，我们把外套穿上，沿着小路走回宿舍。那天没有特别的计划，但一路上的聊天让我记得很清楚。".repeat(3);
-  await page.locator('input[type="file"]').setInputFiles([
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles([
     { name: "english.txt", mimeType: "text/plain", buffer: Buffer.from(EN_TEXT) },
     { name: "chinese.txt", mimeType: "text/plain", buffer: Buffer.from(chinese) },
     { name: "mixed.txt", mimeType: "text/plain", buffer: Buffer.from(`${EN_TEXT}\n\n${chinese}`) },
@@ -247,7 +254,7 @@ test("batch automatically identifies English, Chinese and mixed files without a 
   await page.getByRole("combobox", { name: "批量结果排序" }).selectOption("name");
   await expect(table.getByRole("row").nth(1)).toContainText("chinese.txt");
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出全部汇总 CSV" }).click();
+  await page.getByRole("button", { name: "导出原始数据 CSV" }).click();
   const csv = await streamToString(await (await download).createReadStream());
   expect(csv).toContain("mixed.txt,done,en");
   expect(csv).toContain("mixed.txt,done,zh");
@@ -262,7 +269,7 @@ test("batch cancellation keeps the active result and continues only remaining fi
     if (calls === 1) await new Promise<void>((resolve) => { finish = resolve; });
     await route.continue();
   });
-  await page.locator('input[type="file"]').setInputFiles(["a.txt", "b.txt", "c.txt"].map((name) => ({
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(["a.txt", "b.txt", "c.txt"].map((name) => ({
     name, mimeType: "text/plain", buffer: Buffer.from(EN_TEXT),
   })));
   await page.getByRole("button", { name: "批量检测 3 个文件" }).click();
@@ -285,7 +292,7 @@ test("single-file retry and filters preserve other completed results", async ({ 
       await route.fulfill({ json: { error: "temporary", message: "临时提取失败" } });
     } else await route.continue();
   });
-  await page.locator('input[type="file"]').setInputFiles([
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles([
     { name: "good.txt", mimeType: "text/plain", buffer: Buffer.from(EN_TEXT) },
     { name: "retry.txt", mimeType: "text/plain", buffer: Buffer.from(EN_TEXT) },
   ]);
@@ -300,14 +307,38 @@ test("single-file retry and filters preserve other completed results", async ({ 
   await expect(page.getByRole("table").getByRole("row", { name: /retry.txt/ })).toContainText("完成");
 });
 
+test("teacher picks a class folder and exports the summary table", async ({ page }) => {
+  await ready(page);
+  const dir = await mkdtemp(join(tmpdir(), "class-"));
+  await mkdir(join(dir, "高一3班"));
+  await writeFile(join(dir, "高一3班", "2 李四.txt"), `${EN_PLAIN} ${EN_PLAIN}`);
+  await writeFile(join(dir, "高一3班", "1 张三.txt"), EN_TEXT);
+  await writeFile(join(dir, "高一3班", "名单.xlsx"), "not an essay");
+  await page.getByLabel("选择文件夹（批量检测其中的 .txt / .docx / .pdf）").setInputFiles(join(dir, "高一3班"));
+  await expect(page.getByText("批量检测 · 2 个文件")).toBeVisible();
+  await page.getByRole("button", { name: "批量检测 2 个文件" }).click();
+  await expect(page.getByText("共 2 个文件 · 完成 2 · 失败 0 · 已取消 0")).toBeVisible();
+  await expect(page.getByText(/按文件计档位：/)).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出汇总表（Excel）" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("ai-rate-summary.csv");
+  const csv = await streamToString(await file.createReadStream());
+  expect(csv.startsWith("\uFEFF序号,文件,状态")).toBe(true);
+  expect(csv).toMatch(/\r\n1,1 张三\.txt,完成,英文,/);
+  expect(csv).toMatch(/\r\n2,2 李四\.txt,完成,英文,/);
+  expect(csv).toContain("汇总,共 2 个文件");
+  expect(csv).not.toContain("名单.xlsx");
+});
+
 test("over-limit selection is explicitly rejected without truncating", async ({ page }) => {
   await ready(page);
-  await page.locator('input[type="file"]').setInputFiles(Array.from({ length: 21 }, (_, i) => ({
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(Array.from({ length: 61 }, (_, i) => ({
     name: `file-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from(EN_TEXT),
   })));
-  await expect(page.getByRole("alert")).toContainText("你选择了 21 个文件，每批最多 20 个");
+  await expect(page.getByRole("alert")).toContainText("你选择了 61 个文件，每批最多 60 个");
   await expect(page.getByRole("alert")).toContainText("本次选择未添加");
-  await expect(page.getByText("批量检测 · 20 个文件")).toHaveCount(0);
+  await expect(page.getByText("批量检测 · 60 个文件")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "开始检测" })).toBeDisabled();
 });
 
@@ -321,7 +352,7 @@ test("an unrecognised file can be retried with a manual language while finished 
       await route.fulfill({ response, json: { ...await response.json(), language_hint: null } });
     } else await route.fulfill({ response });
   });
-  await page.locator('input[type="file"]').setInputFiles([
+  await page.locator('input[type="file"]:not([webkitdirectory])').setInputFiles([
     { name: "done.txt", mimeType: "text/plain", buffer: Buffer.from(EN_TEXT) },
     { name: "unknown.txt", mimeType: "text/plain", buffer: Buffer.from(EN_TEXT) },
   ]);

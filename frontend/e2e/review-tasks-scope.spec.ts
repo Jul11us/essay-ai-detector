@@ -66,7 +66,7 @@ test("sentence reviews survive refresh, reach Word and clear after the sentence 
 
 test("reviews remain on the correct batch file after switching and restoring the task", async ({ page }) => {
   await ready(page);
-  await page.locator('.input-panel input[type="file"]').setInputFiles([file("first.txt"), file("second.txt", BODY + " We brought a different map.")]);
+  await page.locator('.input-panel input[type="file"]:not([webkitdirectory])').setInputFiles([file("first.txt"), file("second.txt", BODY + " We brought a different map.")]);
   await page.getByRole("button", { name: "批量检测 2 个文件", exact: true }).click();
   await expect(page.getByText("共 2 个文件 · 完成 2 · 失败 0 · 已取消 0")).toBeVisible();
   await page.getByRole("button", { name: "查看 first.txt 的逐句结果", exact: true }).click();
@@ -90,7 +90,7 @@ test("reviews remain on the correct batch file after switching and restoring the
 test("chosen scope is enforced by the API and restores with the source file", async ({ page }) => {
   await ready(page);
   await page.getByRole("button", { name: "英文", exact: true }).click();
-  await page.locator('.input-panel input[type="file"]').setInputFiles(file("paper.txt", SOURCE));
+  await page.locator('.input-panel input[type="file"]:not([webkitdirectory])').setInputFiles(file("paper.txt", SOURCE));
   await page.getByText("选择检测范围 · 已选 6 / 6 段", { exact: true }).click();
   await page.getByRole("button", { name: "清空选择", exact: true }).click();
   await expect(page.getByRole("button", { name: "开始检测", exact: true })).toBeDisabled();
@@ -124,7 +124,7 @@ test("refreshing an active batch retains completed files and resumes only unfini
     if (calls === 2) await new Promise<void>((resolve) => { release = resolve; });
     try { await route.continue(); } catch { /* The refresh aborts the interrupted request. */ }
   });
-  await page.locator('.input-panel input[type="file"]').setInputFiles([file("a.txt"), file("b.txt"), file("c.txt")]);
+  await page.locator('.input-panel input[type="file"]:not([webkitdirectory])').setInputFiles([file("a.txt"), file("b.txt"), file("c.txt")]);
   await page.getByRole("button", { name: "批量检测 3 个文件", exact: true }).click();
   await expect.poll(() => calls).toBe(2);
   await tasks(page);
@@ -169,7 +169,7 @@ test("evaluation restores its files and records after refresh without duplicatin
 test("scope, review controls and task center fit mobile and remain accessible", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 900 }); await ready(page);
   await page.getByRole("button", { name: "英文", exact: true }).click();
-  await page.locator('.input-panel input[type="file"]').setInputFiles(file("paper.txt", SOURCE));
+  await page.locator('.input-panel input[type="file"]:not([webkitdirectory])').setInputFiles(file("paper.txt", SOURCE));
   await page.getByText("选择检测范围 · 已选 6 / 6 段", { exact: true }).click();
   await page.getByRole("button", { name: "仅正文", exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

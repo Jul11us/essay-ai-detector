@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { Outcome } from "./aggregate";
-import { batchParts, type BatchRow, type BatchStatus } from "./batch";
+import { batchParts, batchVerdictCounts, type BatchRow, type BatchStatus } from "./batch";
 import { AI_RATE_LABEL, AI_RATE_NOTE, VERDICT_LABEL, formatPercent } from "./copy";
-import { buildBatchCsv, downloadCsv } from "./export";
+import { buildBatchCsv, buildClassSummaryCsv, downloadCsv } from "./export";
 import { LANGUAGE_LABEL } from "./languageHint";
 import type { Lang } from "./types";
 
@@ -36,6 +36,7 @@ export function BatchPanel({
   const completed = rows.filter((row) => row.status === "done").length;
   const failed = rows.filter((row) => row.status === "error").length;
   const cancelled = rows.filter((row) => row.status === "cancelled").length;
+  const counts = batchVerdictCounts(rows);
   const score = (row: BatchRow) => {
     const parts = batchParts(row.result);
     return parts.length ? Math.max(...parts.map((part) => part.score)) : null;
@@ -67,10 +68,15 @@ export function BatchPanel({
           </button>
         )}
         <button type="button" className="text-btn"
+          onClick={() => downloadCsv(buildClassSummaryCsv(rows), "ai-rate-summary.csv")}>
+          导出汇总表（Excel）
+        </button>
+        <button type="button" className="text-btn"
           onClick={() => downloadCsv(buildBatchCsv(rows), "ai-rate-batch.csv")}>
-          导出全部汇总 CSV
+          导出原始数据 CSV
         </button>
       </div>
+      {completed + failed > 0 && <p className="fine batch-counts">按文件计档位：较高 {counts.high} · 不确定 {counts.uncertain} · 较低 {counts.low} · 未出分 {counts.unscored}（混合文件取较高档位）</p>}
       {stopping && <p className="fine" role="status">当前文件会继续完成；尚未开始的文件将取消，完成结果会保留。</p>}
       <div className="batch-tools">
         <label>结果筛选
