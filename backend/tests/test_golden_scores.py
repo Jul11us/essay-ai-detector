@@ -13,6 +13,7 @@
 import pytest
 
 from golden import BASELINE_PATH, collect, compare, load_baseline
+from promote_feedback import load_cases, replay
 
 from app.loader import ModelHub, default_vanguard_path
 
@@ -44,3 +45,16 @@ def test_baseline_covers_both_languages():
     baseline = load_baseline()
     assert set(baseline) == {"en_essay", "zh_doc", "zh_label_probe"}
     assert baseline["zh_label_probe"]["ai_style"] > baseline["zh_label_probe"]["human_style"]
+
+
+CASES = load_cases()
+
+
+@pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
+def test_feedback_verdict_matches_reviewed_baseline(hub, case):
+    actual = replay(hub, case)
+    assert actual == case.baseline_verdict, (
+        f"{case.name}: replay changed from {case.baseline_verdict} to {actual}; "
+        f"teacher label={case.expected}, originally reported={case.reported_verdict}. "
+        "Review the change before updating the baseline."
+    )

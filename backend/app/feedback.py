@@ -1,0 +1,88 @@
+import hashlib
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+Verdict = Literal["low", "uncertain", "high"]
+ExpectedLabel = Literal["human", "ai", "uncertain"]
+
+
+class ReportedResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    verdict: Verdict
+    score: float = Field(ge=0, le=1)
+    confidence: Literal["low", "medium", "high"]
+    model_id: str = Field(min_length=1, max_length=200)
+    model_revision: str | None = Field(default=None, max_length=200)
+    genre: Literal["composition", "paper"] | None = None
+    adjustment: str | None = Field(default=None, max_length=100)
+
+
+class FeedbackSample(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    text: str = Field(min_length=1, max_length=400_000)
+    lang: Literal["en", "zh"]
+    scope: Literal["document", "bilingual_section"]
+    expected: ExpectedLabel
+    result: ReportedResult
+
+    @field_validator("text")
+    @classmethod
+    def nonblank_text(cls, text: str) -> str:
+        if not text.strip():
+            raise ValueError("blank text")
+        return text
+
+
+class FeedbackRequest(FeedbackSample):
+    consent: Literal[True]
+    note: str = Field(default="", max_length=1000)
+    app_version: str = Field(min_length=1, max_length=40)
+
+    @field_validator("consent", mode="before")
+    @classmethod
+    def explicit_consent(cls, value: object) -> object:
+        if value is not True:
+            raise ValueError("explicit consent required")
+        return value
+
+
+def feedback_dir() -> Path:
+    configured = os.environ.get("DETECTOR_FEEDBACK_DIR")
+    return Path(configured).expanduser() if configured else Path.home() / ".essay-ai-detector" / "feedback"
+
+
+def save_feedback(report: FeedbackRequest) -> bool:
+    data = report.model_dump(exclude={"consent"})
+    serialized = json.dumps(data, ensure_ascii=True, sort_keys=True, allow_nan=False)
+    digest = hashlib.sha256(serialized.encode("ascii")).hexdigest()
+    directory = feedback_dir()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = directory / f"{digest}.json"
+    if target.exists():
+        return False
+    record = {
+        "schema_version": 1,
+        "id": digest,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        **data,
+    }
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as stream:
+        pending = Path(stream.name)
+        try:
+            json.dump(record, stream, ensure_ascii=True, indent=2)
+            stream.close()
+            try:
+                os.link(pending, target)
+            except FileExistsError:
+                return False
+        finally:
+            pending.unlink()
+    return True

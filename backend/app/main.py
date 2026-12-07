@@ -15,6 +15,7 @@ from app.bilingual import run_bilingual
 from app.bodylimit import BodyLimitMiddleware
 from app.errors import DetectError
 from app.extract import MAX_UPLOAD_BYTES, extract_from_bytes
+from app.feedback import FeedbackRequest, save_feedback
 from app.length import PREVIEW_MAX_CHARS, SECTION_MIN_CHARS
 from app.language import suggest_language
 from app.loader import ModelHub
@@ -288,6 +289,21 @@ async def detect(request: Request):
     return await run_until_disconnect(
         request, _detect_document, lang, text, filename, file_bytes, floor, selection, fingerprint, genre
     )
+
+
+@app.post("/api/feedback")
+async def feedback(request: Request):
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise DetectError("bad_request")
+    try:
+        report = FeedbackRequest.model_validate(await _json_object(request))
+    except ValidationError:
+        return JSONResponse({"error": "invalid_feedback", "message": "请填写反馈并同意在本机保存正文。"}, status_code=400)
+    try:
+        saved = await asyncio.to_thread(save_feedback, report)
+    except OSError:
+        return JSONResponse({"error": "feedback_unavailable", "message": "无法在本机保存反馈，请检查存储目录后重试。"}, status_code=503)
+    return JSONResponse({"saved": saved}, status_code=201 if saved else 200, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/sentences")

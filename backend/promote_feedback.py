@@ -1,0 +1,90 @@
+"""Record a regression case from a privately reviewed feedback report."""
+import argparse
+import json
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.bilingual import BI_FLOOR
+from app.errors import DetectError
+from app.feedback import ExpectedLabel, FeedbackRequest, Verdict
+from app.loader import ModelHub
+from app.pipeline import run_detect
+
+CASES_PATH = Path(__file__).with_name("tests") / "feedback_cases.json"
+
+
+class RegressionCase(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")
+    text: str = Field(min_length=1, max_length=400_000)
+    lang: Literal["en", "zh"]
+    scope: Literal["document", "bilingual_section"]
+    genre: Literal["composition", "paper"] | None = None
+    expected: ExpectedLabel
+    reported_verdict: Verdict
+    baseline_verdict: Verdict
+
+
+def load_cases(path: Path = CASES_PATH) -> list[RegressionCase]:
+    cases = [RegressionCase.model_validate(case) for case in json.loads(path.read_text(encoding="utf-8"))]
+    if len({case.name for case in cases}) != len(cases):
+        raise ValueError("feedback case names must be unique")
+    return cases
+
+
+def replay(hub: ModelHub, case: RegressionCase) -> Verdict:
+    hub.assert_ready(case.lang)
+    bilingual = case.scope == "bilingual_section"
+    return run_detect(
+        case.lang, case.text, None, None, hub.score,
+        length_floor=BI_FLOOR[case.lang] if bilingual else None,
+        model_revision=hub.revisions.get(case.lang), genre=case.genre,
+        score_many=None if bilingual else hub.score_many,
+    )["verdict"]
+
+
+def promote(report_path: Path, approved_text: Path, name: str, hub: ModelHub, path: Path = CASES_PATH) -> RegressionCase:
+    cases = load_cases(path)
+    if any(case.name == name for case in cases):
+        raise ValueError("feedback case name already exists")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    if report.pop("schema_version", None) != 1:
+        raise ValueError("unsupported feedback schema")
+    for field in ("id", "created_at"):
+        report.pop(field, None)
+    sample = FeedbackRequest.model_validate({**report, "consent": True})
+    case = RegressionCase(
+        name=name, text=approved_text.read_text(encoding="utf-8").strip(), lang=sample.lang,
+        scope=sample.scope, genre=sample.result.genre, expected=sample.expected,
+        reported_verdict=sample.result.verdict, baseline_verdict=sample.result.verdict,
+    )
+    case = case.model_copy(update={"baseline_verdict": replay(hub, case)})
+    path.write_text(json.dumps([item.model_dump(exclude_none=True) for item in [*cases, case]],
+                               ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return case
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--approved-text", required=True, type=Path, help="Separate text file reviewed, de-identified and authorized for Git/CI.")
+    parser.add_argument("--name", required=True, help="Non-identifying slug for the case.")
+    args = parser.parse_args()
+    hub = ModelHub()
+    hub._load_all()
+    try:
+        case = promote(args.report, args.approved_text, args.name, hub)
+    except ValidationError:
+        parser.exit(1, "Invalid feedback report or regression case. Nothing was promoted.\n")
+    except DetectError as exc:
+        parser.exit(1, f"Replay failed: {exc.code}. Nothing was promoted.\n")
+    except (OSError, ValueError):
+        parser.exit(1, "Could not read, validate or write the feedback case. Check paths and ensure the case name is unique.\n")
+    print(f"{case.name}: reported={case.reported_verdict}; replay={case.baseline_verdict}; expected={case.expected}")
+
+
+if __name__ == "__main__":
+    main()

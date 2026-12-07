@@ -223,6 +223,15 @@ summary { cursor: pointer; }
 .process-assessment p { font-size: 12px; line-height: 1.7; color: var(--muted); margin: 5px 0 0; }
 .result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 23px; }
 .result > .result-actions { padding: 14px 36px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.feedback-panel, .feedback-saved { flex: 0 0 100%; }
+.feedback-form { display: grid; gap: 12px; max-width: 560px; background: #f6f8fb; border: 1px solid var(--line); border-radius: 5px; padding: 16px; font-size: 13px; }
+.feedback-form h3, .feedback-form p, .feedback-saved { margin: 0; }
+.feedback-field { display: grid; gap: 5px; }
+.feedback-field select { width: fit-content; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: white; }
+.feedback-field textarea { min-height: 64px; padding: 8px 10px; }
+.feedback-consent { display: flex; align-items: baseline; gap: 8px; }
+.feedback-consent input { margin: 0; }
+.feedback-form .go { justify-self: start; }
 .word-export { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .word-export > button { text-decoration: none; background: var(--blue); color: white; border-radius: 5px; padding: 9px 15px; min-height: 40px; font-size: 12px; }
 .word-export > button:hover:not(:disabled) { background: #1a3bb4; }
