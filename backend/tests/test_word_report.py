@@ -45,6 +45,39 @@ def test_unmatched_sentence_snapshot_falls_back_to_complete_paragraph():
     assert "未完成可对应原文" in text
 
 
+def test_word_download_explains_only_high_paragraphs_and_only_matching_sentences():
+    data = result()
+    original = data["paragraphs"][0]
+    data["paragraphs"] = [
+        {**original, "verdict": "high", "score": .92, "sentences": [
+            {"text": "First text.", "score": .8, "observations": [{"phrase": "First", "count": 1}]},
+            {"text": "Second text.", "score": None},
+            {"text": "Unscored end.", "score": .9, "observations": [{"phrase": "First", "count": 2}]},
+        ]},
+        {**original, "index": 1},
+        {**original, "index": 2, "verdict": "high", "score": .75, "sentences": [
+            {"text": "Old pre-edit sentence.", "score": .95},
+        ]},
+        {**original, "index": 3, "verdict": "high", "score": .81, "sentences": None},
+    ]
+    response = TestClient(app).post("/api/reports/word", json={"result": data})
+    assert response.status_code == 200
+    text = [p.text for p in Document(BytesIO(response.content)).paragraphs]
+    heading = "本段为何判为较高"
+    assert text.count(heading) == 3
+    start = text.index(heading)
+    assert text[start + 1:start + 5] == [
+        "本段模型分数 92.0%，达到 75% 的较高门槛。",
+        "本段已评分的 2 句中，2 句达到 75%。",
+        "分数最高的句子：「Unscored end.」（90.0%）；「First text.」（80.0%）。",
+        "用语观察（仅供讨论，不是模型打分依据）：「First」。",
+    ]
+    assert "本段模型分数 75.0%，达到 75% 的较高门槛。" in text
+    assert "本段模型分数 81.0%，达到 75% 的较高门槛。" in text
+    assert sum(line.startswith("本段已评分的") for line in text) == 1
+    assert all("Old pre-edit sentence." not in line for line in text)
+
+
 def test_bilingual_partial_failure_is_kept_in_merged_word():
     data = {"lang": "bi", "note": "中英分别计算", "en": result(), "zh": {"error": "too_short", "message": "中文正文过短"}}
     response = TestClient(app).post("/api/reports/word", json={"result": data})

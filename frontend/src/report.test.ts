@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReportHtml } from "./report";
+import { buildBilingualReport, buildReportHtml } from "./report";
 import type { DetectOk } from "./types";
 
 const DATA: DetectOk = {
@@ -60,5 +60,23 @@ describe("buildReportHtml", () => {
     expect(html).toContain("建议核对可能的改写");
     expect(html).toContain("93%");
     expect(html.match(/<p class="score">[^<]+/)?.[0]).toBe(normal.match(/<p class="score">[^<]+/)?.[0]);
+  });
+
+  it("exports escaped paragraph evidence in single and bilingual reports without marking other paragraphs", () => {
+    const high: DetectOk = { ...DATA, paragraphs: [...DATA.paragraphs, {
+      ...DATA.paragraphs[0], index: 1, score: .92, verdict: "high",
+      sentences: [{ text: "<script>flagged</script>", score: .84, verdict: "high", highlight: "high",
+        observations: [{ phrase: "<b>cue</b>", count: 1 }] }],
+    }] };
+    const single = buildReportHtml(high);
+    const bilingual = buildBilingualReport({ lang: "bi", note: "", disclaimer: "", en: { ...high, lang: "en" }, zh: high });
+    expect(single.match(/本段为何判为较高/g)).toHaveLength(1);
+    expect(bilingual.match(/本段为何判为较高/g)).toHaveLength(2);
+    for (const html of [single, bilingual]) {
+      expect(html).toContain("本段模型分数 92.0%，达到 75% 的较高门槛。");
+      expect(html).toContain("分数最高的句子：「&lt;script&gt;flagged&lt;/script&gt;」（84.0%）。");
+      expect(html).toContain("用语观察（仅供讨论，不是模型打分依据）：「&lt;b&gt;cue&lt;/b&gt;」。");
+      expect(html).not.toContain("<script>");
+    }
   });
 });
