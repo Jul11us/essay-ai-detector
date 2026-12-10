@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+} from "react";
 import { BatchPanel } from "./BatchPanel";
 import { BilingualResult } from "./BilingualResult";
 import { InputPanel } from "./InputPanel";
@@ -17,10 +25,8 @@ import { useFileInput } from "./useFileInput";
 import { useModelStatus } from "./useModelStatus";
 import type { DetectOk, Lang, SentenceReview } from "./types";
 import { isBilingual } from "./types";
-import { EvaluationPanel } from "./EvaluationPanel";
 import { BrandMark, ReadingGuide, WorkspaceIntro } from "./WorkspaceIntro";
 import { useTaskLibrary } from "./useTaskLibrary";
-import { TaskCenter } from "./TaskCenter";
 import {
   interruptedBatch,
   loadTaskFiles,
@@ -28,6 +34,12 @@ import {
   type SavedTask,
   type EvaluationTask,
 } from "./tasks";
+
+// 首页只需要检测界面。样本评测和任务中心按需加载，不进首页的脚本包。
+const EvaluationPanel = lazy(() =>
+  import("./EvaluationPanel").then((m) => ({ default: m.EvaluationPanel })),
+);
+const TaskCenter = lazy(() => import("./TaskCenter").then((m) => ({ default: m.TaskCenter })));
 
 const DISCLAIMER =
   "本结果仅表示开源模型的写作倾向，不能作为学术不端认定依据。检测在本机完成，不是知网或 Turnitin 的检测结果。";
@@ -43,6 +55,12 @@ export default function App() {
     files: File[];
     token: number;
   } | null>(null);
+  // 样本评测第一次打开（或恢复一个评测任务）时才加载，之后一直挂着：评测在后台跑时
+  // 切到别的页面也不能被卸载。
+  const [evaluationMounted, setEvaluationMounted] = useState(false);
+  if (!evaluationMounted && (view === "evaluation" || restoredEvaluation)) {
+    setEvaluationMounted(true);
+  }
   const evaluationControl = useRef<{ cancel: () => void } | null>(null);
   const [taskSaving, setTaskSaving] = useState(false);
   const [evaluationBusy, setEvaluationBusy] = useState(false);
@@ -394,37 +412,57 @@ export default function App() {
         </nav>
       </header>
       <div id="workspace-content" tabIndex={-1}>
-        <EvaluationPanel
-          active={view === "evaluation"}
-          models={status?.models}
-          onBusyChange={setEvaluationBusy}
-          library={library}
-          restored={restoredEvaluation}
-          onTaskChange={setEvaluationTaskId}
-          controlRef={evaluationControl}
-        />
+        {evaluationMounted && (
+          <Suspense
+            fallback={
+              view === "evaluation" ? (
+                <p className="fine" role="status">
+                  正在打开样本评测…
+                </p>
+              ) : null
+            }
+          >
+            <EvaluationPanel
+              active={view === "evaluation"}
+              models={status?.models}
+              onBusyChange={setEvaluationBusy}
+              library={library}
+              restored={restoredEvaluation}
+              onTaskChange={setEvaluationTaskId}
+              controlRef={evaluationControl}
+            />
+          </Suspense>
+        )}
         {view === "tasks" && (
-          <TaskCenter
-            tasks={library.tasks}
-            ready={library.ready}
-            error={library.error}
-            pending={library.pending}
-            locked={locked}
-            activeIds={[
-              ...(busy && singleTaskId ? [singleTaskId] : []),
-              ...(batch.running && batchTaskId ? [batchTaskId] : []),
-              ...(evaluationBusy && evaluationTaskId ? [evaluationTaskId] : []),
-            ]}
-            onOpen={openTask}
-            onRename={library.rename}
-            onDelete={deleteTask}
-            onClearAll={clearAllTasks}
-            onStop={(task) => {
-              if (task.kind === "batch") batch.cancel();
-              else if (task.kind === "evaluation") evaluationControl.current?.cancel();
-              else detector.cancel();
-            }}
-          />
+          <Suspense
+            fallback={
+              <p className="fine" role="status">
+                正在打开任务中心…
+              </p>
+            }
+          >
+            <TaskCenter
+              tasks={library.tasks}
+              ready={library.ready}
+              error={library.error}
+              pending={library.pending}
+              locked={locked}
+              activeIds={[
+                ...(busy && singleTaskId ? [singleTaskId] : []),
+                ...(batch.running && batchTaskId ? [batchTaskId] : []),
+                ...(evaluationBusy && evaluationTaskId ? [evaluationTaskId] : []),
+              ]}
+              onOpen={openTask}
+              onRename={library.rename}
+              onDelete={deleteTask}
+              onClearAll={clearAllTasks}
+              onStop={(task) => {
+                if (task.kind === "batch") batch.cancel();
+                else if (task.kind === "evaluation") evaluationControl.current?.cancel();
+                else detector.cancel();
+              }}
+            />
+          </Suspense>
         )}
         <div hidden={view !== "detect"}>
           <WorkspaceIntro />
