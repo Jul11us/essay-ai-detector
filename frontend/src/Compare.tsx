@@ -63,7 +63,7 @@ export function Compare({ before, after }: { before: DetectOk; after: DetectOk }
         </span>
       </div>
       <p className="fine">
-        段落按文字相似度与顺序对齐，保留两侧实际段号。分数变化仅表示模型估计变化。
+        段落按文字相似度与顺序对齐，保留两侧实际段号。分数变化只表示模型原始分的变化。
       </p>
       {before.paragraphs.length * after.paragraphs.length > 40000 && (
         <p className="fine">段落较多，已分别展示两份全文，不推断段落对应关系。</p>

@@ -321,7 +321,7 @@ describe("buildClassSummaryCsv", () => {
   it("uses Chinese labels, one number per file and per-language rows", () => {
     const lines = buildClassSummaryCsv(rows).trim().split("\r\n");
     expect(lines[0]).toBe(
-      "序号,文件,状态,语言,AI 倾向分数（模型原始分数，%）,档位,文本充分度,已评分字符,说明",
+      "序号,文件,状态,语言,模型原始分（%）,全文判定,文本充分度,已评分字符,说明",
     );
     expect(lines[1]).toBe("1,1 张三.docx,完成,英文,90,较高,高,900,");
     expect(lines[2]).toBe("2,2 李四.txt,完成,英文,42,不确定,中,900,");

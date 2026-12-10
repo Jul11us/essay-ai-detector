@@ -1,6 +1,13 @@
 import type { Outcome } from "./aggregate";
 import { batchVerdictCounts, type BatchRow } from "./batch";
-import { AI_SCORE_NOTE, CONF_LABEL, VERDICT_LABEL } from "./copy";
+import {
+  CONF_LABEL,
+  RAW_SCORE_LABEL,
+  RAW_SCORE_NOTE,
+  UNCALIBRATED_NOTE,
+  VERDICT_HEADING,
+  VERDICT_LABEL,
+} from "./copy";
 import { LANGUAGE_LABEL } from "./languageHint";
 import { downloadText } from "./download";
 import type { BilingualOk, DetectOk } from "./types";
@@ -165,8 +172,8 @@ const SUMMARY_HEADER = [
   "文件",
   "状态",
   "语言",
-  "AI 倾向分数（模型原始分数，%）",
-  "档位",
+  `${RAW_SCORE_LABEL}（%）`,
+  VERDICT_HEADING,
   "文本充分度",
   "已评分字符",
   "说明",
@@ -250,7 +257,7 @@ export function buildClassSummaryCsv(rows: BatchRow[]): string {
     ],
     [
       "说明",
-      `${AI_SCORE_NOTE}混合文件按两种语言中较高的档位计数。模型原始分数不能据此认定文字来源，请结合原文复核。`,
+      `${RAW_SCORE_NOTE}${UNCALIBRATED_NOTE}混合文件按两种语言中较高的档位计数。不能据此认定文字来源，请结合原文复核。`,
     ],
   );
   return toCsv(output);

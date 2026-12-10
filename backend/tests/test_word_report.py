@@ -209,7 +209,8 @@ def test_paste_advisory_is_separate_from_the_model_verdict():
     text = "\n".join(p.text for p in Document(BytesIO(response.content)).paragraphs)
     assert text.count("写作过程提示：建议核对可能的改写") == 2
     assert "91%" in text and "模型分数和分档不变" in text
-    assert "55.0% · 较低" in text and "private draft not in report" not in text
+    assert "全文判定：较低 · 模型原始分：55.0%" in text
+    assert "private draft not in report" not in text
     for bad in ({"kind": "unknown", "percent": 91}, {"kind": "paste_dominant", "percent": 101}):
         assert (
             client.post("/api/reports/word", json={"result": result(draft_process=bad)}).status_code
@@ -276,5 +277,5 @@ def test_score_is_labelled_as_a_raw_model_score_not_an_ai_rate():
     """“AI 率”会被读成 AI 所写文字的占比；标签自己要写明是模型原始分数。"""
     response = TestClient(app).post("/api/reports/word", json={"result": result()})
     text = "\n".join(p.text for p in Document(BytesIO(response.content)).paragraphs)
-    assert "AI 倾向分数（模型原始分数） 55.0%" in text
+    assert "全文判定：不确定 · 模型原始分：55.0%" in text
     assert "AI 率" not in text
