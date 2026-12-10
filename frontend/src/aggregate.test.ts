@@ -62,7 +62,8 @@ describe("replaceParagraph", () => {
           index,
           text,
           excerpt: text.slice(0, 80),
-          score: 0.8,
+          // 英文 0.8 低于长文档 0.90 门槛；中文高充分度须达 0.925 才在缩短后恢复较高。
+          score: lang === "en" ? 0.8 : 0.95,
           verdict: "high" as const,
           char_count: lang === "en" ? count * 4 : count,
           sentences: [{ text, score: 0.99, verdict: "high" as const, highlight: null }],
@@ -229,7 +230,8 @@ describe("replaceParagraph", () => {
         index: 0,
         text: scoredText,
         excerpt: scoredText.slice(0, 80),
-        score: 0.8,
+        // 中文高充分度（1600 字、段间无差异）须达 0.925 才保留较高。
+        score: lang === "en" ? 0.8 : 0.95,
         verdict: "high" as const,
         char_count: charCount,
         source_length: scoredLength,
@@ -748,9 +750,13 @@ describe("paragraph retest document guards", () => {
   it.each([
     [0.9249, "medium", null, false, "uncertain"],
     [0.925, "medium", null, false, "high"],
-    [0.9, "high", null, false, "high"],
+    [0.9249, "high", null, false, "uncertain"],
+    [0.925, "high", null, false, "high"],
+    [0.9, "high", "composition", false, "uncertain"],
     [0.9, "medium", "paper", false, "high"],
+    [0.9, "high", "paper", false, "high"],
     [0.9, "medium", null, true, "high"],
+    [0.9, "high", null, true, "high"],
   ] as const)(
     "preserves the Chinese boundary and exemptions: %j %s %s %s",
     (score, confidence, genre, applied, verdict) => {
@@ -775,8 +781,14 @@ describe("paragraph retest document guards", () => {
       expect(next.score).toBe(score);
       expect(next.paragraphs).toEqual(current.paragraphs);
       expect(next.verdict_adjustment?.code ?? null).toBe(
-        verdict === "uncertain" ? "zh_medium_high_guard" : null,
+        verdict === "uncertain"
+          ? confidence === "medium"
+            ? "zh_medium_high_guard"
+            : "zh_high_sufficiency_guard"
+          : null,
       );
+      if (verdict === "uncertain")
+        expect(next.reading).toContain(confidence === "medium" ? "中等充分度" : "高充分度");
     },
   );
 

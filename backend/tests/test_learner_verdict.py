@@ -32,10 +32,38 @@ def test_chinese_medium_boundary(score, expected):
 
 
 @pytest.mark.parametrize(
+    "score,expected", [(0.75, "uncertain"), (0.9249, "uncertain"), (0.925, "high"), (1.0, "high")]
+)
+@pytest.mark.parametrize("genre", [None, "composition"])
+def test_chinese_high_sufficiency_boundary(score, expected, genre):
+    # 高充分度（>=1500 字且段间分数差小）不再豁免：同一 0.925 门槛，单独的 code。
+    original = replace(BASE, score=score, confidence="high")
+    result, reason = guard_verdict(
+        original, "zh", DEFAULT, genre, lambda: pytest.fail("Unexpected sentence scoring")
+    )
+    assert result.verdict == expected and result.score == score
+    assert result.confidence == "high" and result.paragraphs == original.paragraphs
+    assert (reason is not None) == (expected == "uncertain")
+    if reason:
+        assert reason["code"] == "zh_high_sufficiency_guard" and reason["threshold"] == 0.925
+        assert reason["original_verdict"] == "high" and reason["verdict"] == "uncertain"
+        assert "高充分度" in reason["note"]
+
+
+def test_chinese_medium_note_unchanged():
+    _, reason = guard_verdict(replace(BASE, score=0.8), "zh", DEFAULT, None, review([]))
+    assert reason["note"] == (
+        "中文默认非论文检测：中等充分度的全文分数未达 92.5%，保守降为不确定；原始分数和段落档位不变。"
+    )
+
+
+@pytest.mark.parametrize(
     "confidence,genre,calibration",
     [
-        ("high", None, DEFAULT),
         ("low", None, DEFAULT),
+        ("high", "paper", DEFAULT),
+        ("high", "composition", dict(DEFAULT, applied=True)),
+        ("high", None, dict(DEFAULT, high=0.8)),
         ("medium", "paper", DEFAULT),
         ("medium", "composition", dict(DEFAULT, applied=True)),
         ("medium", None, dict(DEFAULT, high=0.8)),

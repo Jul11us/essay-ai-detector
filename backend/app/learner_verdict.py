@@ -12,6 +12,9 @@ from app.calibration_fit import DEFAULT_HIGH, DEFAULT_LOW
 LONG_DOCUMENT_HIGH_LANGS = ("en",)
 LONG_DOCUMENT_HIGH_MIN_SCORE = 0.90
 LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE = 0.70
+# 中文默认非论文检测的整篇较高门槛（中文 T）。最初只用于中等充分度；高充分度沿用同一门槛，
+# 见 docs/benchmark.md「高充分度中文作文」。
+ZH_DOCUMENT_HIGH_MIN_SCORE = 0.925
 
 
 def high_segment_share(result: AggregateResult) -> float:
@@ -61,14 +64,16 @@ def guard_verdict(
         and not calibration["applied"]
         and calibration["low"] == DEFAULT_LOW
         and calibration["high"] == DEFAULT_HIGH
-        and result.confidence == "medium"
-        and result.score < 0.925
+        and result.confidence in ("medium", "high")
+        and result.score < ZH_DOCUMENT_HIGH_MIN_SCORE
     ):
+        medium = result.confidence == "medium"
         reason = {
-            "code": "zh_medium_high_guard",
+            "code": "zh_medium_high_guard" if medium else "zh_high_sufficiency_guard",
             "observed": result.score,
-            "threshold": 0.925,
-            "note": "中文默认非论文检测：中等充分度的全文分数未达 92.5%，保守降为不确定；原始分数和段落档位不变。",
+            "threshold": ZH_DOCUMENT_HIGH_MIN_SCORE,
+            "note": f"中文默认非论文检测：{'中等' if medium else '高'}充分度的全文分数未达 92.5%，"
+            "保守降为不确定；原始分数和段落档位不变。",
         }
     elif lang == "en":
         scores = [

@@ -3,7 +3,11 @@ export type ScoreLang = "zh" | "en";
 export type Verdict = "low" | "uncertain" | "high";
 export type Confidence = "low" | "medium" | "high";
 export type VerdictAdjustment = {
-  code: "zh_medium_high_guard" | "en_sentence_median_guard" | "long_document_high_guard";
+  code:
+    | "zh_medium_high_guard"
+    | "zh_high_sufficiency_guard"
+    | "en_sentence_median_guard"
+    | "long_document_high_guard";
   observed: number | null;
   threshold: number;
   original_verdict: "high";
