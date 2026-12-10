@@ -127,7 +127,7 @@ export function ReviewSidebar({
               第 {item.para + 1} 段 · 第 {item.sentence + 1} 句
             </span>
             <strong>
-              {formatPercent(item.hit.score!)}% <small>模型估计</small>
+              <small>模型原始分</small> {formatPercent(item.hit.score!)}%
             </strong>
           </div>
           <div className="review-context">

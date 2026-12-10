@@ -147,6 +147,28 @@ afterEach(() => {
 });
 
 describe("App 组件", () => {
+  it("样本评测按需加载，打开后切走仍保留，不会中断后台评测", async () => {
+    stubFetch(async () => jsonResponse(READY));
+    const { container } = render(<App />);
+    await screen.findByText(/中英文模型均已就绪/);
+    expect(container.querySelector("#evaluation-title")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: /样本评测/ }));
+    expect(await screen.findByRole("heading", { name: "样本表现，逐项核对" })).toBeVisible();
+
+    // 面板里的状态（这里是一条导入错误）切走再回来还在，说明面板没有被卸载重建。
+    await userEvent.upload(
+      screen.getByLabelText("导入评测报告"),
+      new File(["not json"], "report.json", { type: "application/json" }),
+    );
+    const message = (await screen.findByRole("alert")).textContent;
+    expect(message).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /作文检测/ }));
+    expect(screen.queryByText(message!)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /样本评测/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent(message!);
+  });
+
   it("未选语言时按钮不可用，也不发检测请求", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(READY));
     render(<App />);

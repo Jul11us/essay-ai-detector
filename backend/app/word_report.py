@@ -299,7 +299,7 @@ def _language_section(doc, result: LanguageReport):
     doc.add_heading("中文部分" if result.lang == "zh" else "英文部分", level=1)
     summary = doc.add_paragraph()
     lead = summary.add_run(
-        f"AI 倾向分数（模型原始分数） {result.score:.1%} · {VERDICT[result.verdict]}\n"
+        f"全文判定：{VERDICT[result.verdict]} · 模型原始分：{result.score:.1%}\n"
     )
     lead.bold = True
     lead.font.size = Pt(16)

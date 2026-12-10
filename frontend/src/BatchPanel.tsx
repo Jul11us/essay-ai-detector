@@ -1,7 +1,14 @@
 import { useState } from "react";
 import type { Outcome } from "./aggregate";
 import { batchParts, batchVerdictCounts, type BatchRow, type BatchStatus } from "./batch";
-import { AI_SCORE_NOTE, AI_SCORE_SHORT, VERDICT_LABEL, formatPercent } from "./copy";
+import {
+  RAW_SCORE_LABEL,
+  RAW_SCORE_NOTE,
+  UNCALIBRATED_NOTE,
+  VERDICT_HEADING,
+  VERDICT_LABEL,
+  formatPercent,
+} from "./copy";
 import { buildBatchCsv, buildClassSummaryCsv, downloadCsv } from "./export";
 import { LANGUAGE_LABEL } from "./languageHint";
 import type { Lang } from "./types";
@@ -146,8 +153,8 @@ export function BatchPanel({
               <th scope="col">文件</th>
               <th scope="col">状态</th>
               <th scope="col">语言</th>
-              <th scope="col">{AI_SCORE_SHORT}</th>
-              <th scope="col">档位</th>
+              <th scope="col">{RAW_SCORE_LABEL}</th>
+              <th scope="col">{VERDICT_HEADING}</th>
               <th scope="col">
                 <span className="sr-only">操作</span>
               </th>
@@ -255,7 +262,9 @@ export function BatchPanel({
         </table>
       </div>
       <p className="fine">
-        {AI_SCORE_NOTE}各文件和语言单独计算，不能据此认定文字来源。导出包含全部文件，不受筛选影响。
+        {RAW_SCORE_NOTE}
+        {UNCALIBRATED_NOTE}
+        各文件和语言单独计算，不能据此认定文字来源。导出包含全部文件，不受筛选影响。
       </p>
     </section>
   );

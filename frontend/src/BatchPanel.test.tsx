@@ -27,6 +27,15 @@ const rows: BatchRow[] = [
   { name: "high.txt", status: "done", lang: "en", result: { ...OK, score: 0.9 } },
 ];
 describe("BatchPanel", () => {
+  it("names the score and verdict columns the same way as the result card", () => {
+    render(<BatchPanel {...props()} rows={rows} />);
+    const headers = within(screen.getByRole("table"))
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent);
+    expect(headers).toContain("模型原始分");
+    expect(headers).toContain("全文判定");
+    expect(document.body.textContent).not.toMatch(/AI 率|AI 倾向分数|模型估计/);
+  });
   it("keeps original indices when filtered and sorted", () => {
     const handlers = props();
     render(<BatchPanel {...handlers} rows={rows} />);

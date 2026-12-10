@@ -19,6 +19,7 @@ from app.length import PREVIEW_MAX_CHARS, SECTION_MIN_CHARS
 from app.language import suggest_language
 from app.loader import ModelHub
 from app.markers import find_markers
+from app.origin_guard import OriginGuardMiddleware
 from app.pipeline import require_lang, run_detect, run_sentences
 from app.rhythm import measure_rhythm
 from app.evaluation import AnalyzeRequest, ManifestRequest, analyze_predictions, validate_samples
@@ -55,6 +56,8 @@ app.add_middleware(
 )
 # 后加的中间件在外层：先数请求体字节，再谈 CORS 和路由。
 app.add_middleware(BodyLimitMiddleware, limit=MAX_UPLOAD_BYTES, multipart_slack=_MULTIPART_SLACK)
+# 最外层：别的网站借浏览器发来的写请求，连请求体都不读就拒绝。
+app.add_middleware(OriginGuardMiddleware)
 
 
 # 多久查一次客户端是否已断开（点了取消、超时、关了标签页）。

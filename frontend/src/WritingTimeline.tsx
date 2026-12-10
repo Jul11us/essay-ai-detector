@@ -213,7 +213,7 @@ export function WritingTimeline({
                             <dt>{part.lang === "en" ? "英文" : "中文"}快照</dt>
                             <dd>
                               {part.paragraphs.length} 段 · {part.char_count} 字符
-                              <span>AI 写作倾向（模型估计）{(part.score * 100).toFixed(1)}%</span>
+                              <span>模型原始分 {(part.score * 100).toFixed(1)}%</span>
                             </dd>
                           </div>
                         ),

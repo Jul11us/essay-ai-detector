@@ -39,12 +39,13 @@ export const CONF_LABEL: Record<Confidence, string> = {
   high: "高",
 };
 
-// 标签本身要守得住：截图、批量表、复制出去的文字往往只剩标签和数字，脚注会丢。
-// 所以不用“率”（会被读成 AI 所写文字的占比），并在标签里写明这是模型原始分数。
-export const AI_SCORE_SHORT = "AI 倾向分数";
-export const AI_SCORE_NOTE = "未经作文样本校准；不是 AI 所写字数占比，也不是作者为 AI 的概率。";
-
+// 全站只用两个叫法：档位叫「全文判定」，数字叫「模型原始分」。截图、批量表、复制出去的
+// 文字往往只剩标签和数字，脚注会丢，所以标签本身要守得住：不用“率”（会被读成 AI 所写
+// 文字的占比），也不叫“倾向分数”“模型估计”这类各处不一样的说法。
+export const VERDICT_HEADING = "全文判定";
+export const RAW_SCORE_LABEL = "模型原始分";
 export const RAW_SCORE_NOTE = "模型原始分不代表 AI 所写字数占比，也不是判定档位。";
+export const UNCALIBRATED_NOTE = "未经作文样本校准，也不是作者为 AI 的概率。";
 
 export function verdictReasons(data: DetectOk): { label: string; reasons: string[] } {
   const low = data.calibration?.applied ? data.calibration.low : 0.4;
