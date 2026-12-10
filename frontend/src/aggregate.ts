@@ -150,6 +150,9 @@ function reviewOutlook(result: {
   };
 }
 
+// 中文默认非论文整篇较高门槛（中文 T），中等和高充分度共用。
+const ZH_DOCUMENT_HIGH_MIN_SCORE = 0.925;
+
 function paragraphLength(lang: DetectOk["lang"], paragraphs: ParagraphHit[]): number {
   if (lang === "zh") return paragraphs.reduce((sum, p) => sum + p.char_count, 0);
   const text = paragraphs
@@ -207,16 +210,18 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[], documentLength: n
       doc.lang === "zh" &&
       calibration?.genre !== "paper" &&
       !calibration?.applied &&
-      stats.confidence === "medium" &&
-      stats.score < 0.925
+      (stats.confidence === "medium" || stats.confidence === "high") &&
+      stats.score < ZH_DOCUMENT_HIGH_MIN_SCORE
     ) {
+      // 与 backend/app/learner_verdict.py 一致：高充分度沿用同一门槛，code 区分。
+      const medium = stats.confidence === "medium";
       adjustment = {
-        code: "zh_medium_high_guard",
+        code: medium ? "zh_medium_high_guard" : "zh_high_sufficiency_guard",
         observed: stats.score,
-        threshold: 0.925,
+        threshold: ZH_DOCUMENT_HIGH_MIN_SCORE,
         original_verdict: "high",
         verdict: "uncertain",
-        note: "中文默认非论文检测：中等充分度的全文分数未达 92.5%，保守降为不确定；原始分数和段落档位不变。",
+        note: `中文默认非论文检测：${medium ? "中等" : "高"}充分度的全文分数未达 92.5%，保守降为不确定；原始分数和段落档位不变。`,
       };
     } else if (doc.lang === "en") {
       const scores = paragraphs

@@ -24,9 +24,9 @@
       "abstain": 0,
       "ai": 40,
       "ai_uncertain": 0,
-      "false_flags": 4,
+      "false_flags": 3,
       "human": 40,
-      "human_uncertain": 25,
+      "human_uncertain": 26,
       "misses": 0,
       "n": 80
     },
