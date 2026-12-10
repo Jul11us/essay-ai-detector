@@ -8,12 +8,26 @@ from benchmark import summarize
 
 
 def report():
-    return {"records": [dict(id=f"{lang}-{domain}-{label}-{i}", lang=lang, label=label, domain=domain, source="HC3" if domain == "qa" else "C-ReD",
-                             input_sha256=f"sha-{i}", dataset_revision="dataset-v1",
-                             model_id=lang, model_revision="weights-v1", verdict="high" if label == "ai" else "low",
-                             confidence="high")
-                        for lang, domain in (("en", "qa"), ("zh", "qa"), ("zh", "composition"), ("zh", "paper"))
-                        for label in ("human", "ai") for i in range(3)]}
+    return {
+        "records": [
+            dict(
+                id=f"{lang}-{domain}-{label}-{i}",
+                lang=lang,
+                label=label,
+                domain=domain,
+                source="HC3" if domain == "qa" else "C-ReD",
+                input_sha256=f"sha-{i}",
+                dataset_revision="dataset-v1",
+                model_id=lang,
+                model_revision="weights-v1",
+                verdict="high" if label == "ai" else "low",
+                confidence="high",
+            )
+            for lang, domain in (("en", "qa"), ("zh", "qa"), ("zh", "composition"), ("zh", "paper"))
+            for label in ("human", "ai")
+            for i in range(3)
+        ]
+    }
 
 
 def test_pass_tolerance_and_failure():
@@ -46,7 +60,9 @@ def test_identity_change_requires_record(key):
         compare(snapshot(data), baseline)
 
 
-@pytest.mark.parametrize("kind", ["empty", "duplicate", "missing_language", "missing_class", "bad_verdict", "no_hash"])
+@pytest.mark.parametrize(
+    "kind", ["empty", "duplicate", "missing_language", "missing_class", "bad_verdict", "no_hash"]
+)
 def test_invalid_report(kind):
     data = report()
     if kind == "empty":
@@ -76,9 +92,13 @@ def test_order_independent_and_counts_only():
 def test_generation_breakdowns_do_not_change_legacy_accuracy_snapshot():
     old = report()
     baseline = snapshot(old)
-    rows = [{**r, "_sha256": r["input_sha256"],
-             "generation_method": "paraphrase_back_translation_llm"} for r in old["records"]]
-    new = summarize(rows, [{**r, "score": .9 if r["verdict"] == "high" else .1} for r in old["records"]])
+    rows = [
+        {**r, "_sha256": r["input_sha256"], "generation_method": "paraphrase_back_translation_llm"}
+        for r in old["records"]
+    ]
+    new = summarize(
+        rows, [{**r, "score": 0.9 if r["verdict"] == "high" else 0.1} for r in old["records"]]
+    )
     assert new["generation_families"]["paraphrase"]["n"] == len(old["records"])
     assert snapshot(new) == baseline
     assert compare(snapshot(new), baseline) == ([], [])
@@ -134,3 +154,26 @@ def test_cli_multiple_reports_record_summary_and_fail(tmp_path, monkeypatch, cap
         main()
     assert error.value.code == 1
     assert "FAIL: zh composition misses: 3" in capsys.readouterr().out
+
+
+def test_fingerprint_mismatch_names_the_new_value_and_still_prints_counts(tmp_path, capsys):
+    import json
+
+    import accuracy_gate
+
+    baseline = snapshot(report())
+    changed = report()
+    for record in changed["records"]:
+        record["model_revision"] = "weights-v2"
+    (tmp_path / "baseline.json").write_text(json.dumps(baseline), encoding="utf-8")
+    (tmp_path / "report.json").write_text(json.dumps(changed), encoding="utf-8")
+    with pytest.raises(ValueError, match='current .*"weights-v2".*baseline .*"weights-v1"'):
+        compare(snapshot(changed), baseline)
+    argv = ["accuracy_gate.py", str(tmp_path / "report.json"), "--baseline"]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("sys.argv", [*argv, str(tmp_path / "baseline.json")])
+        with pytest.raises(SystemExit) as stop:
+            accuracy_gate.main()
+    assert stop.value.code == 1
+    out = capsys.readouterr()
+    assert "| en | 6 (3/3) |" in out.out and "weights-v2" in out.err

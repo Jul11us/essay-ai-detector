@@ -41,9 +41,9 @@ def test_english_segment_always_fits_one_window():
     """
     worst_case = SEGMENT_CHARS["en"]
     assert worst_case < EN_INFER_TOKENS
-    assert content_windows(
-        worst_case, budget=EN_INFER_TOKENS - 2, step=EN_INFER_STRIDE
-    ) == [(0, worst_case)]
+    assert content_windows(worst_case, budget=EN_INFER_TOKENS - 2, step=EN_INFER_STRIDE) == [
+        (0, worst_case)
+    ]
 
 
 def test_chinese_segments_do_use_strided_windows():
@@ -232,11 +232,16 @@ def test_score_short_texts_splits_into_batches():
     assert int(model.last_batch_ids.shape[0]) <= 16
 
 
-@pytest.mark.parametrize(("texts", "baseline_shapes", "compact_shapes"), [
-    (["a " * 80, "a " * 10] * 8, [(16, 82)], [(8, 12), (8, 82)]),
-    (["a " * 10] * 40, [(16, 12), (16, 12), (8, 12)], [(16, 12), (16, 12), (8, 12)]),
-])
-def test_compact_cpu_sentence_batches_reduce_padding_and_keep_scores_in_order(texts, baseline_shapes, compact_shapes):
+@pytest.mark.parametrize(
+    ("texts", "baseline_shapes", "compact_shapes"),
+    [
+        (["a " * 80, "a " * 10] * 8, [(16, 82)], [(8, 12), (8, 82)]),
+        (["a " * 10] * 40, [(16, 12), (16, 12), (8, 12)], [(16, 12), (16, 12), (8, 12)]),
+    ],
+)
+def test_compact_cpu_sentence_batches_reduce_padding_and_keep_scores_in_order(
+    texts, baseline_shapes, compact_shapes
+):
     class RecordingModel(LenSigmoidModel):
         def __init__(self):
             self.shapes = []
@@ -247,11 +252,16 @@ def test_compact_cpu_sentence_batches_reduce_padding_and_keep_scores_in_order(te
 
     baseline, compact = RecordingModel(), RecordingModel()
     expected = score_short_texts(texts, VarTok(), baseline, head=HEAD_SIGMOID)
-    scores = score_short_texts(texts, VarTok(), compact, head=HEAD_SIGMOID, compact_cpu_batches=True)
+    scores = score_short_texts(
+        texts, VarTok(), compact, head=HEAD_SIGMOID, compact_cpu_batches=True
+    )
     assert baseline.shapes == baseline_shapes
     assert compact.shapes == compact_shapes
     assert scores == expected
 
 
 def test_score_short_texts_empty():
-    assert score_short_texts([], FakeTok(1), FakeSoftmaxModel(0.4), head=HEAD_SOFTMAX, ai_index=1) == []
+    assert (
+        score_short_texts([], FakeTok(1), FakeSoftmaxModel(0.4), head=HEAD_SOFTMAX, ai_index=1)
+        == []
+    )

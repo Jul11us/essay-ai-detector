@@ -11,7 +11,7 @@ from typing import TypeVar
 
 from app.errors import DetectError
 from app.model_artifacts import MODEL_COMMITS, MODEL_IDS, MODEL_SHA256, verify_artifacts
-from app.model_identity import model_revision
+from app.model_identity import inference_stack, model_revision
 from app.sanity import check_zh_direction
 from app.second_opinion import EnglishSecondOpinion
 from app.scoring import (
@@ -60,7 +60,6 @@ def assert_clean_loading(loading: dict) -> None:
         )
 
 
-
 class ModelHub:
     def __init__(self) -> None:
         self.phase = "downloading"
@@ -104,6 +103,10 @@ class ModelHub:
             "loading": self._thread is not None and self._thread.is_alive(),
             "runtime": dict(self._runtimes),
             "model_revisions": dict(self.revisions),
+            # 实际参与打分的库版本（主版本.次版本）；它们也算进了 model_revisions。
+            "inference_stack": {
+                lang: inference_stack(self._runtimes[lang]) for lang in ("zh", "en")
+            },
             "en_review": self.second_opinion.status(),
         }
 
@@ -225,8 +228,10 @@ class ModelHub:
         ):
             try:
                 path = snapshot_download(
-                    repo_id=repo_id, revision=MODEL_COMMITS["zh"],
-                    allow_patterns=list(MODEL_SHA256["zh"]), **kwargs,
+                    repo_id=repo_id,
+                    revision=MODEL_COMMITS["zh"],
+                    allow_patterns=list(MODEL_SHA256["zh"]),
+                    **kwargs,
                 )
                 verify_artifacts(Path(path), "zh")
                 return path
@@ -234,7 +239,8 @@ class ModelHub:
                 attempts.append(f"{label}({type(exc).__name__})")
         raise RuntimeError(
             f"中文模型固定版本 {MODEL_COMMITS['zh'][:12]} 下载或校验失败："
-            + "、".join(attempts) + "。"
+            + "、".join(attempts)
+            + "。"
         )
 
     def _load_zh(self, path: str) -> None:
@@ -277,7 +283,9 @@ class ModelHub:
         # Transformers 5 no longer inserts these when building windows from raw IDs.
         self._boundaries[lang] = (tok.cls_token_id, tok.sep_token_id)
         self.revisions[lang] = model_revision(
-            Path(path), self._runtimes[lang], scoring_version="paragraph-weighted-zh-bert-v2",
+            Path(path),
+            self._runtimes[lang],
+            scoring_version="paragraph-weighted-zh-bert-v2",
             weight_name="pytorch_model.bin",
         )
 
@@ -317,8 +325,10 @@ class ModelHub:
         if lang != "en":
             return self._forward(text, lang)
         return self._cached_english_score(
-            self._en_paragraph_scores, text.encode("utf-8", "surrogatepass"),
-            _EN_PARAGRAPH_CACHE_SIZE, lambda: self._forward(text, lang),
+            self._en_paragraph_scores,
+            text.encode("utf-8", "surrogatepass"),
+            _EN_PARAGRAPH_CACHE_SIZE,
+            lambda: self._forward(text, lang),
         )
 
     def score_many(self, texts: list[str], lang: str) -> list[float]:
@@ -331,13 +341,20 @@ class ModelHub:
 
         # 整批复用，保持原来的排序、padding 和数值；缓存不保留正文。
         encoded = json.dumps(texts, ensure_ascii=False).encode("utf-8", "surrogatepass")
-        return list(self._cached_english_score(
-            self._en_sentence_scores, encoded, _EN_SENTENCE_CACHE_SIZE,
-            lambda: tuple(self._forward_many(texts, lang)),
-        ))
+        return list(
+            self._cached_english_score(
+                self._en_sentence_scores,
+                encoded,
+                _EN_SENTENCE_CACHE_SIZE,
+                lambda: tuple(self._forward_many(texts, lang)),
+            )
+        )
 
     def _cached_english_score(
-        self, cache: OrderedDict[bytes, _Score], encoded: bytes, size: int,
+        self,
+        cache: OrderedDict[bytes, _Score],
+        encoded: bytes,
+        size: int,
         compute: Callable[[], _Score],
     ) -> _Score:
         key = hashlib.sha256(encoded).digest()

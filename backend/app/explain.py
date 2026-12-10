@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.aggregate import HIGH_SCORE, LOW_SCORE, AggregateResult
-from calibration import PAPER_MIN_HIGH_CHARS
+from app.calibration_fit import PAPER_MIN_HIGH_CHARS
 
 NEAR_ZERO = 0.001
 
@@ -13,8 +13,14 @@ class ReviewOutlook:
     detail: str
 
 
-def basis(model_id: str, lang: str, *, low_score: float = LOW_SCORE, high_score: float = HIGH_SCORE,
-          genre: str | None = None) -> str:
+def basis(
+    model_id: str,
+    lang: str,
+    *,
+    low_score: float = LOW_SCORE,
+    high_score: float = HIGH_SCORE,
+    genre: str | None = None,
+) -> str:
     if lang == "zh":
         engine = (
             f"中文用开源模型 {model_id}。它把每一段映射成 0–100% 的模型原始分数，"
@@ -29,7 +35,8 @@ def basis(model_id: str, lang: str, *, low_score: float = LOW_SCORE, high_score:
     low, high = round(low_score * 100, 1), round(high_score * 100, 1)
     sufficient = (
         f"参与评分的文字达到 {PAPER_MIN_HIGH_CHARS} 字（单段也可）"
-        if genre == "paper" or lang == "en" else "文本充分度不是「低」"
+        if genre == "paper" or lang == "en"
+        else "文本充分度不是「低」"
     )
     return (
         engine

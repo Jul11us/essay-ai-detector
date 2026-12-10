@@ -32,7 +32,11 @@ const SINGLE_PARAGRAPH_MIN_HIGH_CHARS = 400;
 const LONG_DOCUMENT_HIGH_MIN_SCORE = 0.9;
 const LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE = 0.7;
 
-export function reaggregate(paragraphs: { score: number; char_count: number }[], thresholds?: { low: number; high: number }, lang?: string): {
+export function reaggregate(
+  paragraphs: { score: number; char_count: number }[],
+  thresholds?: { low: number; high: number },
+  lang?: string,
+): {
   score: number;
   verdict: Verdict;
   confidence: Confidence;
@@ -41,9 +45,7 @@ export function reaggregate(paragraphs: { score: number; char_count: number }[],
 } {
   const total = paragraphs.reduce((sum, p) => sum + p.char_count, 0);
   const raw =
-    total === 0
-      ? 0
-      : paragraphs.reduce((sum, p) => sum + p.score * p.char_count, 0) / total;
+    total === 0 ? 0 : paragraphs.reduce((sum, p) => sum + p.score * p.char_count, 0) / total;
   const score = round4(raw);
   const std = pstdev(paragraphs.map((p) => p.score));
   let confidence: Confidence;
@@ -53,8 +55,11 @@ export function reaggregate(paragraphs: { score: number; char_count: number }[],
   const mixed_variance = std >= 0.25;
   let verdict: Verdict;
   if (score < (thresholds?.low ?? 0.4)) verdict = "low";
-  else if (score >= (thresholds?.high ?? 0.75) &&
-    (confidence !== "low" || (lang === "en" && total >= SINGLE_PARAGRAPH_MIN_HIGH_CHARS))) verdict = "high";
+  else if (
+    score >= (thresholds?.high ?? 0.75) &&
+    (confidence !== "low" || (lang === "en" && total >= SINGLE_PARAGRAPH_MIN_HIGH_CHARS))
+  )
+    verdict = "high";
   else verdict = "uncertain";
   return { score, verdict, confidence, mixed_variance, char_count: total };
 }
@@ -147,7 +152,9 @@ function reviewOutlook(result: {
 
 function paragraphLength(lang: DetectOk["lang"], paragraphs: ParagraphHit[]): number {
   if (lang === "zh") return paragraphs.reduce((sum, p) => sum + p.char_count, 0);
-  const text = paragraphs.map((p) => (p.joins_previous ? "" : " ") + (p.text || p.excerpt)).join("");
+  const text = paragraphs
+    .map((p) => (p.joins_previous ? "" : " ") + (p.text || p.excerpt))
+    .join("");
   // eslint-disable-next-line no-control-regex -- Match Python's str.split whitespace.
   return text.match(/[^\p{White_Space}\u001c-\u001f]+/gu)?.length ?? 0;
 }
@@ -157,43 +164,80 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[], documentLength: n
   let calibration: CalibrationInfo | undefined = doc.calibration;
   const extent = calibration?.applicability?.char_count;
   if (calibration?.applied && extent && (total < extent.min || total > extent.max)) {
-    calibration = { ...calibration, applied: false, low: 0.4, high: 0.75,
-      note: "修改后文本长度超出校准样本范围；当前使用默认展示门槛。段落和句子着色尚未校准。" };
+    calibration = {
+      ...calibration,
+      applied: false,
+      low: 0.4,
+      high: 0.75,
+      note: "修改后文本长度超出校准样本范围；当前使用默认展示门槛。段落和句子着色尚未校准。",
+    };
   }
   const stats = reaggregate(paragraphs, calibration?.applied ? calibration : undefined, doc.lang);
   const threshold = doc.lang === "zh" ? 10000 : 8000;
-  const longDocument = documentLength > threshold ? { length: documentLength, threshold } : undefined;
+  const longDocument =
+    documentLength > threshold ? { length: documentLength, threshold } : undefined;
   let adjustment: VerdictAdjustment | null = null;
   if (stats.verdict === "high") {
-    const share = paragraphs.length ? paragraphs.filter((p) => p.score >= 0.75).length / paragraphs.length : 0;
-    if (longDocument && (doc.lang !== "en" || stats.score < LONG_DOCUMENT_HIGH_MIN_SCORE ||
-      share < LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE)) {
+    const share = paragraphs.length
+      ? paragraphs.filter((p) => p.score >= 0.75).length / paragraphs.length
+      : 0;
+    if (
+      longDocument &&
+      (doc.lang !== "en" ||
+        stats.score < LONG_DOCUMENT_HIGH_MIN_SCORE ||
+        share < LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE)
+    ) {
       adjustment = {
-        code: "long_document_high_guard", observed: longDocument.length, threshold: longDocument.threshold,
-        original_verdict: "high", verdict: "uncertain",
-        score: stats.score, min_score: LONG_DOCUMENT_HIGH_MIN_SCORE,
-        high_segment_share: round4(share), min_high_segment_share: LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE,
-        note: doc.lang === "en"
-          ? `本报告来自超出原长度范围的文档。英文长文档整篇较高需要全文分数至少 ${Math.round(LONG_DOCUMENT_HIGH_MIN_SCORE * 100)}%，` +
-            `且至少 ${Math.round(LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE * 100)}% 的评分段达到较高；本篇未同时满足，保守标为不确定；原始分数和段落档位不变。`
-          : "本报告来自超出原长度范围的中文文档。中文长文档的整篇较高未通过验证（人类长论文也会得到高分），保守标为不确定；原始分数和段落档位不变。",
+        code: "long_document_high_guard",
+        observed: longDocument.length,
+        threshold: longDocument.threshold,
+        original_verdict: "high",
+        verdict: "uncertain",
+        score: stats.score,
+        min_score: LONG_DOCUMENT_HIGH_MIN_SCORE,
+        high_segment_share: round4(share),
+        min_high_segment_share: LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE,
+        note:
+          doc.lang === "en"
+            ? `本报告来自超出原长度范围的文档。英文长文档整篇较高需要全文分数至少 ${Math.round(LONG_DOCUMENT_HIGH_MIN_SCORE * 100)}%，` +
+              `且至少 ${Math.round(LONG_DOCUMENT_HIGH_MIN_SEGMENT_SHARE * 100)}% 的评分段达到较高；本篇未同时满足，保守标为不确定；原始分数和段落档位不变。`
+            : "本报告来自超出原长度范围的中文文档。中文长文档的整篇较高未通过验证（人类长论文也会得到高分），保守标为不确定；原始分数和段落档位不变。",
       };
-    } else if (doc.lang === "zh" && calibration?.genre !== "paper" && !calibration?.applied &&
-      stats.confidence === "medium" && stats.score < 0.925) {
+    } else if (
+      doc.lang === "zh" &&
+      calibration?.genre !== "paper" &&
+      !calibration?.applied &&
+      stats.confidence === "medium" &&
+      stats.score < 0.925
+    ) {
       adjustment = {
-        code: "zh_medium_high_guard", observed: stats.score, threshold: 0.925,
-        original_verdict: "high", verdict: "uncertain",
+        code: "zh_medium_high_guard",
+        observed: stats.score,
+        threshold: 0.925,
+        original_verdict: "high",
+        verdict: "uncertain",
         note: "中文默认非论文检测：中等充分度的全文分数未达 92.5%，保守降为不确定；原始分数和段落档位不变。",
       };
     } else if (doc.lang === "en") {
-      const scores = paragraphs.flatMap((p) => (p.sentences ?? []).flatMap((s) => s.score === null ? [] : [s.score])).sort((a, b) => a - b);
+      const scores = paragraphs
+        .flatMap((p) => (p.sentences ?? []).flatMap((s) => (s.score === null ? [] : [s.score])))
+        .sort((a, b) => a - b);
       const pending = paragraphs.some((p) => !p.sentences?.length);
       const middle = Math.floor(scores.length / 2);
-      const median = pending || !scores.length ? null : scores.length % 2 ? scores[middle] : (scores[middle - 1] + scores[middle]) / 2;
-      if (median === null || median < 0.30) {
+      const median =
+        pending || !scores.length
+          ? null
+          : scores.length % 2
+            ? scores[middle]
+            : (scores[middle - 1] + scores[middle]) / 2;
+      if (median === null || median < 0.3) {
         adjustment = {
-          code: "en_sentence_median_guard", observed: median, threshold: 0.30,
-          original_verdict: "high", verdict: "uncertain", scored_sentences: scores.length,
+          code: "en_sentence_median_guard",
+          observed: median,
+          threshold: 0.3,
+          original_verdict: "high",
+          verdict: "uncertain",
+          scored_sentences: scores.length,
           pending_sentences: pending,
           note: pending
             ? "修改后的全文逐句复核尚未完整，暂保守标为不确定；请重新检测整篇确认。原始分数和段落档位不变。"
@@ -209,14 +253,15 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[], documentLength: n
   if (calibration && basis.includes("当前整篇档位：")) {
     const low = calibration.applied ? calibration.low : 0.4;
     const high = calibration.applied ? calibration.high : 0.75;
-    basis = basis.split("当前整篇档位：")[0] +
+    basis =
+      basis.split("当前整篇档位：")[0] +
       `当前整篇档位：低于 ${(low * 100).toFixed(1)}% 为较低，${(low * 100).toFixed(1)}%–${(high * 100).toFixed(1)}% 为不确定，` +
       `不低于 ${(high * 100).toFixed(1)}% 且${doc.lang === "en" ? `参与评分的文字达到 ${SINGLE_PARAGRAPH_MIN_HIGH_CHARS} 字（单段也可）` : "文本充分度不是「低」"}才标较高。作文适用性仍需真实作文语料验证。`;
   }
   const outlook = paraphraseReview
     ? { risk: doc.review_risk, label: doc.review_label, detail: doc.review }
     : reviewOutlook({ ...stats, paragraphs });
-  const reading = paraphraseReview ? doc.reading : adjustment?.note ?? readingText(stats);
+  const reading = paraphraseReview ? doc.reading : (adjustment?.note ?? readingText(stats));
   return {
     ...doc,
     ...stats,
@@ -230,24 +275,34 @@ function applyStats(doc: DetectOk, paragraphs: ParagraphHit[], documentLength: n
     review_risk: outlook.risk,
     review_label: outlook.label,
     review: outlook.detail,
-    explanation: [basis, reading, ...(adjustment ? [] : [outlook.label, outlook.detail])].filter(Boolean).join("\n"),
+    explanation: [basis, reading, ...(adjustment ? [] : [outlook.label, outlook.detail])]
+      .filter(Boolean)
+      .join("\n"),
   };
 }
 
 /** 用单段检测的返回替换原文里的一段，并按各段字数把总分重算一遍。 */
-export function replaceParagraph(doc: DetectOk, index: number, piece: DetectOk, draft?: string): DetectOk {
+export function replaceParagraph(
+  doc: DetectOk,
+  index: number,
+  piece: DetectOk,
+  draft?: string,
+): DetectOk {
   const prior = doc.paragraphs.find((p) => p.index === index);
-  const replacement = draft?.trim() ?? piece.paragraphs.map((p) => p.text || p.excerpt).join("\n\n");
+  const replacement =
+    draft?.trim() ?? piece.paragraphs.map((p) => p.text || p.excerpt).join("\n\n");
   const edited = replacement !== (prior?.text || prior?.excerpt);
-  const before = doc.document_length ?? doc.long_document?.length ?? paragraphLength(doc.lang, doc.paragraphs);
+  const before =
+    doc.document_length ?? doc.long_document?.length ?? paragraphLength(doc.lang, doc.paragraphs);
   const removed = prior?.source_length ?? paragraphLength(doc.lang, prior ? [prior] : []);
   const inserted = piece.document_length ?? paragraphLength(doc.lang, piece.paragraphs);
   // Assign any unscored remainder to the last segment of the replacement.
   let remaining = edited ? inserted : removed;
   const incoming = piece.paragraphs.map((p, i) => {
-    const sourceLength = i === piece.paragraphs.length - 1
-      ? remaining
-      : Math.min(remaining, p.source_length ?? paragraphLength(doc.lang, [p]));
+    const sourceLength =
+      i === piece.paragraphs.length - 1
+        ? remaining
+        : Math.min(remaining, p.source_length ?? paragraphLength(doc.lang, [p]));
     remaining -= sourceLength;
     return {
       ...p,
@@ -269,7 +324,12 @@ export function replaceParagraph(doc: DetectOk, index: number, piece: DetectOk, 
   }
   const next = applyStats(current, paragraphs, edited ? before + inserted - removed : before);
   if (edited && next.detection_scope && !next.detection_scope.note.includes("正文已在复核中修改")) {
-    next.detection_scope = { ...next.detection_scope, note: next.detection_scope.note + " 正文已在复核中修改并重测；以上段落和字符数量记录原文件的选择范围，当前分数对应报告中的修改后正文。" };
+    next.detection_scope = {
+      ...next.detection_scope,
+      note:
+        next.detection_scope.note +
+        " 正文已在复核中修改并重测；以上段落和字符数量记录原文件的选择范围，当前分数对应报告中的修改后正文。",
+    };
   }
   return next;
 }
@@ -343,7 +403,8 @@ export function carrySentences(from: DetectOk, to: DetectOk): DetectOk {
     const hit = byText.get(p.text || p.excerpt);
     if (!hit) return p;
     changed = true;
-    if (p.sentences != null) return { ...p, sentences: keepReviews(hit.sentences || [], p.sentences) };
+    if (p.sentences != null)
+      return { ...p, sentences: keepReviews(hit.sentences || [], p.sentences) };
     return { ...p, sentences: hit.sentences, sentenceNote: hit.sentenceNote };
   });
   return changed ? { ...to, paragraphs } : to;

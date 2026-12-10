@@ -1,6 +1,13 @@
 import type { BilingualOk, DetectOk, Rhythm } from "./types";
 import { isSectionErr } from "./types";
-import { RAW_SCORE_NOTE, verdictReasons, CONF_LABEL, VERDICT_LABEL, formatPercent, isShortParagraph } from "./copy";
+import {
+  RAW_SCORE_NOTE,
+  verdictReasons,
+  CONF_LABEL,
+  VERDICT_LABEL,
+  formatPercent,
+  isShortParagraph,
+} from "./copy";
 import { suspectKey, topSuspects } from "./aggregate";
 import { composition, spanPlace } from "./composition";
 import { downloadText } from "./download";
@@ -86,7 +93,13 @@ function sectionHtml(data: DetectOk): string {
             })
             .join(" ")
         : esc(p.text || p.excerpt);
-      const notes = (p.sentences || []).filter((s) => s.review).map((s) => `<blockquote><strong>人工复核：${REVIEW_LABEL[s.review!.state]}</strong><p>${esc(s.text)}</p><p>${esc(s.review!.note || "未填写备注")}</p></blockquote>`).join("");
+      const notes = (p.sentences || [])
+        .filter((s) => s.review)
+        .map(
+          (s) =>
+            `<blockquote><strong>人工复核：${REVIEW_LABEL[s.review!.state]}</strong><p>${esc(s.text)}</p><p>${esc(s.review!.note || "未填写备注")}</p></blockquote>`,
+        )
+        .join("");
       const evidence = paragraphEvidence(p);
       const evidenceHtml = evidence.length
         ? `<div class="paragraph-evidence"><strong>${PARAGRAPH_EVIDENCE_HEADING}</strong><ul>${evidence.map((item) => `<li>${esc(item)}</li>`).join("")}</ul></div>`
@@ -101,7 +114,9 @@ function sectionHtml(data: DetectOk): string {
     <p class="score">全文判定：${verdictReasons(data).label}</p>
     <p>模型原始分：${formatPercent(data.score)}% · 文本充分度 ${CONF_LABEL[data.confidence]}</p>
     <p>${RAW_SCORE_NOTE}</p>
-    <h2>判定依据</h2><ul>${verdictReasons(data).reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>
+    <h2>判定依据</h2><ul>${verdictReasons(data)
+      .reasons.map((reason) => `<li>${esc(reason)}</li>`)
+      .join("")}</ul>
     ${draftProcessHtml(data.draft_process)}
     ${data.detection_scope ? `<h2>实际检测范围</h2><p>${esc(data.detection_scope.source_name)}：选中 ${data.detection_scope.selected_blocks} / ${data.detection_scope.total_blocks} 段，${data.detection_scope.selected_chars} / ${data.detection_scope.total_chars} 个非空白字符。</p><p>${esc(data.detection_scope.note)}</p>${data.detection_scope.excluded.map((item) => `<details><summary>${esc(item.reason)}</summary><p>${esc(item.text)}</p></details>`).join("")}` : ""}
     ${compoHtml}

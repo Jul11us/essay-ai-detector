@@ -42,13 +42,24 @@ const ESSAY_FILE = /\.(txt|docx|pdf)$/i;
 
 /** 选择整个文件夹：只保留 TXT / DOCX / PDF，跳过隐藏文件和 Word 临时文件；子文件夹名并入文件名以区分同名作文。 */
 export function folderEssays(files: File[]): File[] {
-  return files.flatMap((file) => {
-    const parts = (file.webkitRelativePath || file.name).split("/").filter(Boolean);
-    const base = parts[parts.length - 1] ?? file.name;
-    if (!ESSAY_FILE.test(base) || base.startsWith("~$") || parts.some((part) => part.startsWith("."))) return [];
-    const name = parts.length > 2 ? parts.slice(1).join("/") : base;
-    return [name === file.name ? file : new File([file], name, { type: file.type, lastModified: file.lastModified })];
-  }).sort((a, b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
+  return files
+    .flatMap((file) => {
+      const parts = (file.webkitRelativePath || file.name).split("/").filter(Boolean);
+      const base = parts[parts.length - 1] ?? file.name;
+      if (
+        !ESSAY_FILE.test(base) ||
+        base.startsWith("~$") ||
+        parts.some((part) => part.startsWith("."))
+      )
+        return [];
+      const name = parts.length > 2 ? parts.slice(1).join("/") : base;
+      return [
+        name === file.name
+          ? file
+          : new File([file], name, { type: file.type, lastModified: file.lastModified }),
+      ];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
 }
 
 export type BatchCounts = Record<Verdict, number> & { unscored: number };
@@ -58,7 +69,8 @@ export function batchVerdictCounts(rows: BatchRow[]): BatchCounts {
   const counts: BatchCounts = { high: 0, uncertain: 0, low: 0, unscored: 0 };
   for (const row of rows) {
     const verdict = fileVerdict(row);
-    if (verdict) counts[verdict]++; else counts.unscored++;
+    if (verdict) counts[verdict]++;
+    else counts.unscored++;
   }
   return counts;
 }
@@ -68,13 +80,17 @@ const VERDICT_RANK: Record<Verdict, number> = { low: 0, uncertain: 1, high: 2 };
 export function fileVerdict(row: BatchRow): Verdict | null {
   const parts = batchParts(row.result);
   if (!parts.length) return null;
-  return parts.map((part) => part.verdict).reduce((a, b) => VERDICT_RANK[b] > VERDICT_RANK[a] ? b : a);
+  return parts
+    .map((part) => part.verdict)
+    .reduce((a, b) => (VERDICT_RANK[b] > VERDICT_RANK[a] ? b : a));
 }
 
 export function batchParts(result: Outcome | undefined): DetectOk[] {
   if (!result) return [];
   return isBilingual(result)
-    ? [result.en, result.zh].filter((part): part is DetectOk => Boolean(part && !isSectionErr(part)))
+    ? [result.en, result.zh].filter((part): part is DetectOk =>
+        Boolean(part && !isSectionErr(part)),
+      )
     : [result];
 }
 
@@ -112,10 +128,15 @@ export async function runBatch(
         onRow(i, { name, status: "error", message: preview.message });
         continue;
       }
-      const hint = options.languageOverrides?.[i] ??
+      const hint =
+        options.languageOverrides?.[i] ??
         ("language_hint" in preview ? preview.language_hint : suggestLanguage(preview.text));
       if (!hint) {
-        onRow(i, { name, status: "error", message: "无法自动识别语言。请在本行选择中文、英文或中英分开，再重试。" });
+        onRow(i, {
+          name,
+          status: "error",
+          message: "无法自动识别语言。请在本行选择中文、英文或中英分开，再重试。",
+        });
         continue;
       }
       lang = hint;
@@ -127,7 +148,9 @@ export async function runBatch(
       } else if (isBilingual(data)) {
         const errors = (["en", "zh"] as const).flatMap((side) => {
           const part = data[side];
-          return part && isSectionErr(part) ? [`${side === "en" ? "英文" : "中文"}：${part.message}`] : [];
+          return part && isSectionErr(part)
+            ? [`${side === "en" ? "英文" : "中文"}：${part.message}`]
+            : [];
         });
         const hasScore = batchParts(data).length > 0;
         onRow(i, {
@@ -145,8 +168,11 @@ export async function runBatch(
         name,
         status: signal.aborted ? "cancelled" : "error",
         lang,
-        message: timedOut ? "超过 10 分钟已自动取消，可重试此文件。" : signal.aborted
-          ? "已取消，可重新检测。" : "文件提取或本机推理失败，可重试此文件。",
+        message: timedOut
+          ? "超过 10 分钟已自动取消，可重试此文件。"
+          : signal.aborted
+            ? "已取消，可重新检测。"
+            : "文件提取或本机推理失败，可重试此文件。",
       });
     } finally {
       clearTimeout(timer);

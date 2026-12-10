@@ -1,4 +1,5 @@
 """Run the document-level English paraphrase study without changing detector behavior."""
+
 from __future__ import annotations
 
 import argparse
@@ -23,10 +24,10 @@ BACK = "paraphrase_back_translation_llm"
 KINDS = (BACK, "paraphrase_dipper_llm", "paraphrase_polish_llm", "other_ai", "human")
 OLD_SEED = 20261119
 MODEL_SPECS = {
-    "desklib": ("c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265", .5),
-    "tropa-mini": ("4a1561fadf44ec72934edd6158ff8c76e9388ade1384dbeeea6eb15f93251087", .976),
+    "desklib": ("c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265", 0.5),
+    "tropa-mini": ("4a1561fadf44ec72934edd6158ff8c76e9388ade1384dbeeea6eb15f93251087", 0.976),
 }
-GRID = tuple(i / 100 for i in range(1, 100)) + (.995, .999, .9999)
+GRID = tuple(i / 100 for i in range(1, 100)) + (0.995, 0.999, 0.9999)
 sys.path.insert(0, str(ROOT / "backend"))
 
 
@@ -63,14 +64,18 @@ def prepare(out):
         if not en.eligible(text) or normalized in used:
             return False
         used.add(normalized)
-        rows[split].append(dict(id=f"{source}:{key}", source=source, group=group, kind=kind, text=text))
+        rows[split].append(
+            dict(id=f"{source}:{key}", source=source, group=group, kind=kind, text=text)
+        )
         return True
 
     def order(source, key):
         return en.order_key(SEED, source, key)
 
-    ellipse = {"dev": list(csv_rows(raw / "ellipse_train.csv")),
-               "test": list(csv_rows(raw / "ELLIPSE_Final_github_test.csv"))}
+    ellipse = {
+        "dev": list(csv_rows(raw / "ellipse_train.csv")),
+        "test": list(csv_rows(raw / "ELLIPSE_Final_github_test.csv")),
+    }
     test_ids = {r["text_id_kaggle"] for r in ellipse["test"]}
     persuade = school.unique_essays(csv_rows(raw / school.DATA_FILE))
     p_prompts = {school.prompt_key(r["prompt_name"]) for r in persuade if r["ell_status"] == "No"}
@@ -83,7 +88,9 @@ def prepare(out):
         count = 0
         for r in pool:
             prompt = school.prompt_key(r["prompt"])
-            if (prompt in dev_prompts) != (split == "dev") or (split == "dev" and r["text_id_kaggle"] in test_ids):
+            if (prompt in dev_prompts) != (split == "dev") or (
+                split == "dev" and r["text_id_kaggle"] in test_ids
+            ):
                 continue
             count += add(split, "ELLIPSE", r["text_id_kaggle"], r["full_text"], prompt)
             if count == n:
@@ -91,23 +98,36 @@ def prepare(out):
         if count != n:
             raise ValueError(f"Insufficient ELLIPSE {split} essays: {count}")
 
-    exclude = {school.digest(school.normalized(r["full_text"])) for cohort in ellipse.values() for r in cohort}
+    exclude = {
+        school.digest(school.normalized(r["full_text"]))
+        for cohort in ellipse.values()
+        for r in cohort
+    }
     for r in school.select(persuade, dev_prompts, exclude, per_split=80, seed=SEED):
         if not add(r["split"], "PERSUADE", r["essay_id_comp"], r["full_text"], r["prompt_key"]):
             raise ValueError("Ineligible or duplicate PERSUADE sample after source preparation")
 
-    ghost_quotas = {k: n for k, n in en.DEFAULT_QUOTAS.items() if k[0] == "ghostbuster" and k[1] == "pairs"}
+    ghost_quotas = {
+        k: n for k, n in en.DEFAULT_QUOTAS.items() if k[0] == "ghostbuster" and k[1] == "pairs"
+    }
     prefix = f"ghostbuster-data-{en.GHOSTBUSTER_COMMIT}/essay"
     with tarfile.open(out / "ghostbuster.tar.gz") as archive:
         ghost_texts = {}
         for member in archive:
-            if (member.isfile() and member.name.startswith((f"{prefix}/human/", f"{prefix}/gpt/"))
-                    and member.name.endswith(".txt")):
+            if (
+                member.isfile()
+                and member.name.startswith((f"{prefix}/human/", f"{prefix}/gpt/"))
+                and member.name.endswith(".txt")
+            ):
                 path = Path(member.name)
                 if path.stem.isdecimal():
                     with archive.extractfile(member) as stream:
-                        ghost_texts[path.parent.name, int(path.stem)] = stream.read().decode("utf-8")
-    old = en.select(out, ghost_quotas, OLD_SEED, fetch_ghost=lambda _, key, idx: ghost_texts[key, idx])
+                        ghost_texts[path.parent.name, int(path.stem)] = stream.read().decode(
+                            "utf-8"
+                        )
+    old = en.select(
+        out, ghost_quotas, OLD_SEED, fetch_ghost=lambda _, key, idx: ghost_texts[key, idx]
+    )
     old_ids = {int(r["key"]) for r in old}
     texts = {idx: text for (key, idx), text in ghost_texts.items() if key == "human"}
     for split, inds, target in (
@@ -133,8 +153,17 @@ def prepare(out):
     ):
         counts = Counter()
         for i, r in sorted(enumerate(data), key=lambda item: order(upstream, item[0])):
-            kind = "human" if r["label"] == "human" else r["data_type"] if r["data_type"] in KINDS else "other_ai"
-            if counts[kind] >= limits[KINDS.index(kind)] or school.normalized(r["text"]) in excluded:
+            kind = (
+                "human"
+                if r["label"] == "human"
+                else r["data_type"]
+                if r["data_type"] in KINDS
+                else "other_ai"
+            )
+            if (
+                counts[kind] >= limits[KINDS.index(kind)]
+                or school.normalized(r["text"]) in excluded
+            ):
                 continue
             if add(split, "DetectRL", f"{upstream}:{i}", r["text"], f"arxiv:{upstream}:{i}", kind):
                 counts[kind] += 1
@@ -145,7 +174,8 @@ def prepare(out):
         raise ValueError("Development and test groups overlap")
     for split, records in rows.items():
         (out / f"{split}.jsonl").write_text(
-            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8",
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records),
+            encoding="utf-8",
         )
         print(split, dict(Counter(f"{r['source']}/{r['kind']}" for r in records)), flush=True)
 
@@ -183,7 +213,11 @@ def load_candidate(name):
     config = AutoConfig.from_pretrained(path, local_files_only=True)
     tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
     model, loading = MeanPoolDetector.from_pretrained(
-        path, config=config, local_files_only=True, use_safetensors=True, output_loading_info=True,
+        path,
+        config=config,
+        local_files_only=True,
+        use_safetensors=True,
+        output_loading_info=True,
     )
     assert_clean_loading(loading)
     model.float().eval()
@@ -227,14 +261,26 @@ def score(out, split, model_name):
         for i, row in enumerate(rows, 1):
             text = row.pop("text")
             if baseline:
-                result = run_detect("en", text, None, None, hub.score, model_revision=hub.revisions["en"],
-                                    score_many=hub.score_many, second_score_fn=hub.second_opinion.score)
+                result = run_detect(
+                    "en",
+                    text,
+                    None,
+                    None,
+                    hub.score,
+                    model_revision=hub.revisions["en"],
+                    score_many=hub.score_many,
+                    second_score_fn=hub.second_opinion.score,
+                )
                 if hub.second_opinion.state != "ready":
                     raise RuntimeError("Production OpenAI second-opinion scoring failed")
                 review = result.get("paraphrase_review", False)
-                row.update(vanguard="low" if review else result["verdict"], openai=result["verdict"],
-                           score=result["score"], scored_chars=result["char_count"],
-                           vanguard_guard=bool(result["verdict_adjustment"]))
+                row.update(
+                    vanguard="low" if review else result["verdict"],
+                    openai=result["verdict"],
+                    score=result["score"],
+                    scored_chars=result["char_count"],
+                    vanguard_guard=bool(result["verdict_adjustment"]),
+                )
             elif by_id[row["id"]]["openai"] == "low":
                 scored_text, _, _ = prepare_scoring_text(text.strip())
                 row.update(candidate(scored_text))
@@ -249,20 +295,32 @@ def joined_scores(out, split, name):
     scores = {r["id"]: r for r in json_lines(out / f"{split}-{name}.jsonl")}
     if scores.keys() != {r["id"] for r in baseline}:
         raise ValueError(f"Incomplete scores: {split}/{name}")
-    rows = [dict(r, **{k: v for k, v in scores[r["id"]].items() if k in {"value", "seconds", "truncated"}})
-            for r in baseline]
-    if any(("value" in r) != (r["openai"] == "low") or not 0 <= r.get("value", 0) <= 1 for r in rows):
+    rows = [
+        dict(
+            r,
+            **{k: v for k, v in scores[r["id"]].items() if k in {"value", "seconds", "truncated"}},
+        )
+        for r in baseline
+    ]
+    if any(
+        ("value" in r) != (r["openai"] == "low") or not 0 <= r.get("value", 0) <= 1 for r in rows
+    ):
         raise ValueError(f"Invalid scores: {split}/{name}")
     return rows
 
 
 def freeze_threshold(rows):
     """Strict review-only fallback: zero new human reviews and a back-translation gain."""
+
     def added(threshold, kind):
         return sum(r["kind"] == kind and r.get("value", -1) >= threshold for r in rows)
 
     eligible = [t for t in GRID if not added(t, "human") and added(t, BACK)]
-    return max(eligible, key=lambda t: (added(t, BACK), sum(added(t, k) for k in KINDS[:-1]), t), default=None)
+    return max(
+        eligible,
+        key=lambda t: (added(t, BACK), sum(added(t, k) for k in KINDS[:-1]), t),
+        default=None,
+    )
 
 
 def summarize(rows, threshold):
@@ -308,7 +366,9 @@ def main():
             parser.error("Freeze on dev before scoring test")
         score(out, args.split, args.model)
     elif args.command == "freeze":
-        thresholds = {name: freeze_threshold(joined_scores(out, "dev", name)) for name in MODEL_SPECS}
+        thresholds = {
+            name: freeze_threshold(joined_scores(out, "dev", name)) for name in MODEL_SPECS
+        }
         with frozen.open("x", encoding="utf-8") as stream:
             json.dump(thresholds, stream, indent=2)
         print(frozen.read_text(encoding="utf-8"))

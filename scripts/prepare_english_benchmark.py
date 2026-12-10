@@ -5,6 +5,7 @@ low) on student compositions, non-native learner essays and paper abstracts.
 Downloads only commit-pinned public files; sample text stays in the git-ignored
 benchmark directory and stdout reports counts and checksums only.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,9 +23,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PRIVATE_ROOT = REPO_ROOT / "experiments" / "benchmark-private"
 DEFAULT_OUT = PRIVATE_ROOT / "public-en"
 GHOSTBUSTER_COMMIT = "86ebd72590556a81622986fab736ab9227a948af"
-GHOSTBUSTER_RAW = f"https://raw.githubusercontent.com/vivek3141/ghostbuster-data/{GHOSTBUSTER_COMMIT}/essay"
+GHOSTBUSTER_RAW = (
+    f"https://raw.githubusercontent.com/vivek3141/ghostbuster-data/{GHOSTBUSTER_COMMIT}/essay"
+)
 ARGUGPT_COMMIT = "cfbd00e75b63db44756375cfc1ee4278f8cd2bf1"
-ARGUGPT_RAW = f"https://raw.githubusercontent.com/huhailinguist/ArguGPT/{ARGUGPT_COMMIT}/data/argugpt"
+ARGUGPT_RAW = (
+    f"https://raw.githubusercontent.com/huhailinguist/ArguGPT/{ARGUGPT_COMMIT}/data/argugpt"
+)
 # Bulk files are pinned by commit and SHA-256; mismatches abort preparation.
 FILES = {
     "ellipse_train.csv": {
@@ -50,31 +55,42 @@ for _domain, _sha in {
     "writing_prompt": "7e224409cb3b149cb4c059123275b44209b44732e2d54d9d5828e8fb93b00851",
     "yelp_review": "041b07d6c9a8f224ae7c77e8a4202c08ac2c01c2ca5b21becb7fe60d27b68f66",
 }.items():
-    FILES[f"detectrl_{_domain}_test.json"] = {"url": f"{DETECTRL_RAW}/multi_domains_{_domain}_test.json", "sha256": _sha}
+    FILES[f"detectrl_{_domain}_test.json"] = {
+        "url": f"{DETECTRL_RAW}/multi_domains_{_domain}_test.json",
+        "sha256": _sha,
+    }
 SOURCES = {
     "ghostbuster": {
-        "source": "Ghostbuster essay", "domain": "composition",
+        "source": "Ghostbuster essay",
+        "domain": "composition",
         "source_url": f"https://github.com/vivek3141/ghostbuster-data/tree/{GHOSTBUSTER_COMMIT}/essay",
         "license": "CC-BY-3.0 (Ghostbuster data); human essays originate from IvyPanda",
-        "dataset_revision": GHOSTBUSTER_COMMIT, "paper_url": "https://arxiv.org/abs/2305.15047",
+        "dataset_revision": GHOSTBUSTER_COMMIT,
+        "paper_url": "https://arxiv.org/abs/2305.15047",
     },
     "ellipse": {
-        "source": "ELLIPSE corpus", "domain": "composition",
-        "source_url": FILES["ellipse_train.csv"]["url"], "license": "CC-BY-4.0",
+        "source": "ELLIPSE corpus",
+        "domain": "composition",
+        "source_url": FILES["ellipse_train.csv"]["url"],
+        "license": "CC-BY-4.0",
         "dataset_revision": "710963bbf1acf23a28e40643d9f937d06f047dd4",
         "paper_url": "https://doi.org/10.1075/ijlcr.22026.cro",
     },
     "argugpt": {
-        "source": "ArguGPT machine essays", "domain": "composition",
+        "source": "ArguGPT machine essays",
+        "domain": "composition",
         "source_url": f"https://github.com/huhailinguist/ArguGPT/tree/{ARGUGPT_COMMIT}/data/argugpt",
         "license": "no license file in the repository; local evaluation only, do not redistribute",
-        "dataset_revision": ARGUGPT_COMMIT, "paper_url": "https://arxiv.org/abs/2304.07666",
+        "dataset_revision": ARGUGPT_COMMIT,
+        "paper_url": "https://arxiv.org/abs/2304.07666",
     },
     "detectrl": {
-        "source": "DetectRL arXiv abstracts", "domain": "paper",
+        "source": "DetectRL arXiv abstracts",
+        "domain": "paper",
         "source_url": FILES["detectrl_arxiv_test.json"]["url"],
         "license": "no license file in the repository; arXiv abstracts; local evaluation only, do not redistribute",
-        "dataset_revision": "3472f0ae3cc81133c821e901f6d5c8f79c60dd23", "paper_url": "https://arxiv.org/abs/2410.23746",
+        "dataset_revision": "3472f0ae3cc81133c821e901f6d5c8f79c60dd23",
+        "paper_url": "https://arxiv.org/abs/2410.23746",
     },
 }
 # Single-paragraph set: one-paragraph English texts that the document coverage rule used to
@@ -124,7 +140,9 @@ def order_key(seed: int, *parts: object) -> str:
 
 
 def _download(url: str, limit: int = 60_000_000) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "essay-ai-detector-en-benchmark/1"})
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "essay-ai-detector-en-benchmark/1"}
+    )
     with urllib.request.urlopen(request, timeout=90) as response:
         expected = response.headers.get("Content-Length")
         data = response.read(limit + 1)
@@ -140,7 +158,9 @@ def fetch_file(out: Path, name: str) -> bytes:
     if path.exists():
         data = path.read_bytes()
         if digest(data) != expected:
-            raise ValueError(f"Cached source checksum mismatch: {name}; remove that raw file and retry")
+            raise ValueError(
+                f"Cached source checksum mismatch: {name}; remove that raw file and retry"
+            )
         return data
     data = _download(FILES[name]["url"])
     if digest(data) != expected:
@@ -162,7 +182,14 @@ def fetch_ghostbuster(out: Path, folder: str, index: int) -> str:
 
 
 def _item(source: str, key: str, label: str, text: str, group_id: str, **extra) -> dict:
-    return {"source_key": source, "key": key, "label": label, "text": text, "group_id": group_id, **extra}
+    return {
+        "source_key": source,
+        "key": key,
+        "label": label,
+        "text": text,
+        "group_id": group_id,
+        **extra,
+    }
 
 
 def pick(pool: list[dict], count: int, seed: int, what: str, seen: set[str]) -> list[dict]:
@@ -181,7 +208,9 @@ def pick(pool: list[dict], count: int, seed: int, what: str, seen: set[str]) -> 
     return chosen
 
 
-def select(out: Path, quotas: dict, seed: int, fetch_ghost=fetch_ghostbuster, fetch=fetch_file) -> list[dict]:
+def select(
+    out: Path, quotas: dict, seed: int, fetch_ghost=fetch_ghostbuster, fetch=fetch_file
+) -> list[dict]:
     seen: set[str] = set()
     items: list[dict] = []
     ghost_pairs = quotas.get(("ghostbuster", "pairs", "gpt-3.5-turbo"), 0)
@@ -193,56 +222,161 @@ def select(out: Path, quotas: dict, seed: int, fetch_ghost=fetch_ghostbuster, fe
             if len(pairs) >= ghost_pairs:
                 break
             human, ai = fetch_ghost(out, "human", index), fetch_ghost(out, "gpt", index)
-            pairs.extend(pick([_item("ghostbuster", str(index), "human", human, f"ghostbuster-essay-{index}",
-                                     paired_text=ai, generated_model="gpt-3.5-turbo")], 1, seed, "ghostbuster", seen)
-                         if eligible(human) and eligible(ai) else [])
+            pairs.extend(
+                pick(
+                    [
+                        _item(
+                            "ghostbuster",
+                            str(index),
+                            "human",
+                            human,
+                            f"ghostbuster-essay-{index}",
+                            paired_text=ai,
+                            generated_model="gpt-3.5-turbo",
+                        )
+                    ],
+                    1,
+                    seed,
+                    "ghostbuster",
+                    seen,
+                )
+                if eligible(human) and eligible(ai)
+                else []
+            )
         if len(pairs) < ghost_pairs:
             raise ValueError(f"Not enough Ghostbuster human/GPT essay pairs: {len(pairs)}")
         for pair in pairs:
-            items.append(dict(pair, label="human", generated_model=None, writer_group="ivypanda_essay_authors_unspecified"))
-            items.append(dict(pair, label="ai", text=pair["paired_text"], writer_group="ghostbuster_gpt-3.5-turbo_2023"))
+            items.append(
+                dict(
+                    pair,
+                    label="human",
+                    generated_model=None,
+                    writer_group="ivypanda_essay_authors_unspecified",
+                )
+            )
+            items.append(
+                dict(
+                    pair,
+                    label="ai",
+                    text=pair["paired_text"],
+                    writer_group="ghostbuster_gpt-3.5-turbo_2023",
+                )
+            )
         claude: list[dict] = []
         for index in indices:
             if len(claude) >= ghost_claude:
                 break
             text = fetch_ghost(out, "claude", index)
             if eligible(text):
-                claude.extend(pick([_item("ghostbuster", f"claude-{index}", "ai", text, f"ghostbuster-essay-claude-{index}",
-                                          generated_model="claude (Ghostbuster 2023)", writer_group="ghostbuster_claude_2023")],
-                                   1, seed, "ghostbuster claude", seen))
+                claude.extend(
+                    pick(
+                        [
+                            _item(
+                                "ghostbuster",
+                                f"claude-{index}",
+                                "ai",
+                                text,
+                                f"ghostbuster-essay-claude-{index}",
+                                generated_model="claude (Ghostbuster 2023)",
+                                writer_group="ghostbuster_claude_2023",
+                            )
+                        ],
+                        1,
+                        seed,
+                        "ghostbuster claude",
+                        seen,
+                    )
+                )
         if len(claude) < ghost_claude:
             raise ValueError(f"Not enough Ghostbuster Claude essays: {len(claude)}")
         items.extend(claude)
     if quotas.get(("ellipse", "human", None)):
-        rows = list(csv.DictReader(io.StringIO(fetch(out, "ellipse_train.csv").decode("utf-8", errors="replace"))))
-        pool = [_item("ellipse", r["text_id_kaggle"], "human", r["full_text"], f"ellipse-prompt-{re.sub(r'[^a-z0-9]+', '-', r['prompt'].lower()).strip('-')}",
-                      writer_group="ell_students_grade8_12", grade=r.get("grade"), prompt_name=r.get("prompt"))
-                for r in rows]
+        rows = list(
+            csv.DictReader(
+                io.StringIO(fetch(out, "ellipse_train.csv").decode("utf-8", errors="replace"))
+            )
+        )
+        pool = [
+            _item(
+                "ellipse",
+                r["text_id_kaggle"],
+                "human",
+                r["full_text"],
+                f"ellipse-prompt-{re.sub(r'[^a-z0-9]+', '-', r['prompt'].lower()).strip('-')}",
+                writer_group="ell_students_grade8_12",
+                grade=r.get("grade"),
+                prompt_name=r.get("prompt"),
+            )
+            for r in rows
+        ]
         items.extend(pick(pool, quotas["ellipse", "human", None], seed, "ellipse", seen))
     argu = {model: n for (src, _, model), n in quotas.items() if src == "argugpt" and n}
     if argu:
-        rows = [dict(r, _file="machine-test.csv") for r in csv.DictReader(io.StringIO(fetch(out, "argugpt_machine_test.csv").decode("utf-8")))]
-        rows += [dict(r, _file="machine-ood.csv") for r in csv.DictReader(io.StringIO(fetch(out, "argugpt_machine_ood.csv").decode("utf-8")))]
+        rows = [
+            dict(r, _file="machine-test.csv")
+            for r in csv.DictReader(
+                io.StringIO(fetch(out, "argugpt_machine_test.csv").decode("utf-8"))
+            )
+        ]
+        rows += [
+            dict(r, _file="machine-ood.csv")
+            for r in csv.DictReader(
+                io.StringIO(fetch(out, "argugpt_machine_ood.csv").decode("utf-8"))
+            )
+        ]
         for model, count in argu.items():
             # The in-distribution test split holds GPT-3.5 essays on TOEFL/WECCL/GRE prompts;
             # GPT-4 and Claude-instant essays exist only in the OOD prompt set.
             wanted_file = "machine-test.csv" if model == "gpt-3.5-turbo" else "machine-ood.csv"
-            pool = [_item("argugpt", f"{r['_file']}:{r['id']}", "ai", r["text"], f"argugpt-{r['prompt_id']}",
-                          generated_model=model, writer_group=f"argugpt_{model}_2023", prompt_id=r["prompt_id"])
-                    for r in rows if r["model"] == model and r["_file"] == wanted_file]
+            pool = [
+                _item(
+                    "argugpt",
+                    f"{r['_file']}:{r['id']}",
+                    "ai",
+                    r["text"],
+                    f"argugpt-{r['prompt_id']}",
+                    generated_model=model,
+                    writer_group=f"argugpt_{model}_2023",
+                    prompt_id=r["prompt_id"],
+                )
+                for r in rows
+                if r["model"] == model and r["_file"] == wanted_file
+            ]
             items.extend(pick(pool, count, seed, f"argugpt {model}", seen))
-    detect = {(label, model): n for (src, label, model), n in quotas.items() if src == "detectrl" and n}
+    detect = {
+        (label, model): n for (src, label, model), n in quotas.items() if src == "detectrl" and n
+    }
     if detect:
         rows = json.loads(fetch(out, "detectrl_arxiv_test.json"))
         for (label, model), count in detect.items():
             if label == "human":
-                pool = [_item("detectrl", f"{i}", "human", r["text"], f"detectrl-arxiv-{digest(' '.join(r['text'].split()))[:20]}",
-                              writer_group="arxiv_authors_unspecified")
-                        for i, r in enumerate(rows) if r.get("label") == "human"]
+                pool = [
+                    _item(
+                        "detectrl",
+                        f"{i}",
+                        "human",
+                        r["text"],
+                        f"detectrl-arxiv-{digest(' '.join(r['text'].split()))[:20]}",
+                        writer_group="arxiv_authors_unspecified",
+                    )
+                    for i, r in enumerate(rows)
+                    if r.get("label") == "human"
+                ]
             else:
-                pool = [_item("detectrl", f"{i}", "ai", r["text"], f"detectrl-arxiv-{digest(' '.join(r['text'].split()))[:20]}",
-                              generated_model=model, writer_group=f"detectrl_{model}", generation_method=r["data_type"])
-                        for i, r in enumerate(rows) if r.get("label") == "llm" and r.get("llm_type") == model]
+                pool = [
+                    _item(
+                        "detectrl",
+                        f"{i}",
+                        "ai",
+                        r["text"],
+                        f"detectrl-arxiv-{digest(' '.join(r['text'].split()))[:20]}",
+                        generated_model=model,
+                        writer_group=f"detectrl_{model}",
+                        generation_method=r["data_type"],
+                    )
+                    for i, r in enumerate(rows)
+                    if r.get("label") == "llm" and r.get("llm_type") == model
+                ]
             items.extend(pick(pool, count, seed, f"detectrl {label} {model}", seen))
     return items
 
@@ -251,26 +385,59 @@ def single_paragraph(text: str) -> bool:
     return len([line for line in text.splitlines() if line.strip()]) == 1
 
 
-def select_single_paragraph(out: Path, seed: int, fetch=fetch_file, *, ellipse: int = SINGLE_PARAGRAPH_ELLIPSE,
-                            per_domain: int = SINGLE_PARAGRAPH_PER_DOMAIN) -> list[dict]:
+def select_single_paragraph(
+    out: Path,
+    seed: int,
+    fetch=fetch_file,
+    *,
+    ellipse: int = SINGLE_PARAGRAPH_ELLIPSE,
+    per_domain: int = SINGLE_PARAGRAPH_PER_DOMAIN,
+) -> list[dict]:
     seen: set[str] = set()
-    rows = list(csv.DictReader(io.StringIO(fetch(out, "ellipse_train.csv").decode("utf-8", errors="replace"))))
-    pool = [_item("ellipse", r["text_id_kaggle"], "human", r["full_text"], f"ellipse-{r['text_id_kaggle']}",
-                  writer_group="ell_students_grade8_12", grade=r.get("grade"), prompt_name=r.get("prompt"),
-                  domain="composition")
-            for r in rows if single_paragraph(r["full_text"])]
+    rows = list(
+        csv.DictReader(
+            io.StringIO(fetch(out, "ellipse_train.csv").decode("utf-8", errors="replace"))
+        )
+    )
+    pool = [
+        _item(
+            "ellipse",
+            r["text_id_kaggle"],
+            "human",
+            r["full_text"],
+            f"ellipse-{r['text_id_kaggle']}",
+            writer_group="ell_students_grade8_12",
+            grade=r.get("grade"),
+            prompt_name=r.get("prompt"),
+            domain="composition",
+        )
+        for r in rows
+        if single_paragraph(r["full_text"])
+    ]
     items = pick(pool, ellipse, seed, "single-paragraph ellipse", seen)
     for name, domain in SINGLE_PARAGRAPH_DOMAINS.items():
         data = json.loads(fetch(out, f"detectrl_{name}_test.json"))
         for label in ("human", "ai"):
             raw = "human" if label == "human" else "llm"
-            pool = [_item("detectrl", f"{name}-{i}", label, r["text"],
-                          f"detectrl-{name}-{digest(' '.join(r['text'].split()))[:20]}", domain=domain,
-                          source_name=f"DetectRL {domain}", source_url=FILES[f"detectrl_{name}_test.json"]["url"],
-                          writer_group="detectrl_human_unspecified" if label == "human" else f"detectrl_{r.get('llm_type')}",
-                          generated_model=r.get("llm_type") if label == "ai" else None,
-                          generation_method=r.get("data_type") if label == "ai" else None)
-                    for i, r in enumerate(data) if r.get("label") == raw and single_paragraph(r["text"])]
+            pool = [
+                _item(
+                    "detectrl",
+                    f"{name}-{i}",
+                    label,
+                    r["text"],
+                    f"detectrl-{name}-{digest(' '.join(r['text'].split()))[:20]}",
+                    domain=domain,
+                    source_name=f"DetectRL {domain}",
+                    source_url=FILES[f"detectrl_{name}_test.json"]["url"],
+                    writer_group="detectrl_human_unspecified"
+                    if label == "human"
+                    else f"detectrl_{r.get('llm_type')}",
+                    generated_model=r.get("llm_type") if label == "ai" else None,
+                    generation_method=r.get("data_type") if label == "ai" else None,
+                )
+                for i, r in enumerate(data)
+                if r.get("label") == raw and single_paragraph(r["text"])
+            ]
             items.extend(pick(pool, per_domain, seed, f"single-paragraph {name} {label}", seen))
     for item in items:
         item["split"] = "test"
@@ -286,11 +453,19 @@ def assign_splits(items: list[dict], seed: int) -> None:
             # DetectRL has no paper id linking an abstract to its LLM versions; keep all of it out of fitting.
             group_split[item["group_id"]] = "test"
             continue
-        stratum = (item["source_key"], "pair" if "paired_text" in item else item["label"], item.get("generated_model"))
+        stratum = (
+            item["source_key"],
+            "pair" if "paired_text" in item else item["label"],
+            item.get("generated_model"),
+        )
         if item["group_id"] not in strata[stratum]:
             strata[stratum].append(item["group_id"])
     for stratum in sorted(strata, key=str):
-        groups = [g for g in sorted(strata[stratum], key=lambda g: order_key(seed, "split", g)) if g not in group_split]
+        groups = [
+            g
+            for g in sorted(strata[stratum], key=lambda g: order_key(seed, "split", g))
+            if g not in group_split
+        ]
         for index, group in enumerate(groups):
             group_split[group] = "calibration" if index % 2 == 0 else "test"
     for item in items:
@@ -309,14 +484,23 @@ def write_corpus(out: Path, items: list[dict], seed: int, *, split_note: str | N
         filename = f"samples/{item_id}.txt"
         (out / filename).write_bytes(item["text"].encode("utf-8"))
         record = {
-            "id": item_id, "file": filename, "lang": "en", "label": item["label"],
-            "source": item.get("source_name", src["source"]), "domain": item.get("domain", src["domain"]),
+            "id": item_id,
+            "file": filename,
+            "lang": "en",
+            "label": item["label"],
+            "source": item.get("source_name", src["source"]),
+            "domain": item.get("domain", src["domain"]),
             "source_url": item.get("source_url", src["source_url"]),
-            "license": src["license"], "dataset_revision": src["dataset_revision"],
-            "group_id": item["group_id"], "split": item["split"], "writer_group": item["writer_group"],
-            "generated_model": item.get("generated_model"), "source_key": item["key"],
+            "license": src["license"],
+            "dataset_revision": src["dataset_revision"],
+            "group_id": item["group_id"],
+            "split": item["split"],
+            "writer_group": item["writer_group"],
+            "generated_model": item.get("generated_model"),
+            "source_key": item["key"],
             "training_overlap": "unknown",
-            "text_sha256": digest(item["text"]), "raw_char_count": char_count(item["text"]),
+            "text_sha256": digest(item["text"]),
+            "raw_char_count": char_count(item["text"]),
             "text_transformation": "none; exact complete source text",
         }
         for key in ("grade", "prompt_name", "prompt_id", "generation_method"):
@@ -327,15 +511,25 @@ def write_corpus(out: Path, items: list[dict], seed: int, *, split_note: str | N
     if len({r["id"] for r in records}) != len(records):
         raise ValueError("Sample ids collide")
     manifest = out / "manifest.jsonl"
-    manifest.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8")
+    manifest.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8"
+    )
     counts = Counter(f"{r['domain']}:{r['split']}:{r['label']}" for r in records)
     summary = {
-        "schema_version": 1, "seed": seed, "files": FILES, "sources": SOURCES,
+        "schema_version": 1,
+        "seed": seed,
+        "files": FILES,
+        "sources": SOURCES,
         "selection": "SHA256-seeded order per source/generator; first eligible complete texts; no model scores read",
         "length_limits_nonwhitespace_chars": [MIN_CHARS, MAX_CHARS],
-        "split": split_note or "whole groups alternate within each source/label/generator stratum; DetectRL abstracts are test-only because their LLM versions cannot be linked to source abstracts",
+        "split": split_note
+        or "whole groups alternate within each source/label/generator stratum; DetectRL abstracts are test-only because their LLM versions cannot be linked to source abstracts",
         "counts": dict(sorted(counts.items())),
-        "by_writer_group": dict(sorted(Counter(f"{r['domain']}:{r['label']}:{r['writer_group']}" for r in records).items())),
+        "by_writer_group": dict(
+            sorted(
+                Counter(f"{r['domain']}:{r['label']}:{r['writer_group']}" for r in records).items()
+            )
+        ),
         "manifest_sha256": digest(manifest.read_bytes()),
         "limitations": [
             "AI essays come from 2023-era generators (GPT-3.5, GPT-4, Claude/Claude-instant, PaLM-2, Llama-2); newer models are not covered.",
@@ -345,7 +539,9 @@ def write_corpus(out: Path, items: list[dict], seed: int, *, split_note: str | N
             "arXiv abstracts are single paragraphs, so the current coverage rule can only return low or uncertain for them.",
         ],
     }
-    (out / "preparation.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out / "preparation.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     return summary
 
 
@@ -359,15 +555,28 @@ def main() -> None:
         args.out = PRIVATE_ROOT / "public-en-single-paragraph"
     out = args.out.resolve()
     if not out.is_relative_to(PRIVATE_ROOT.resolve()):
-        parser.error("--out must be inside experiments/benchmark-private (the git-ignored benchmark directory)")
+        parser.error(
+            "--out must be inside experiments/benchmark-private (the git-ignored benchmark directory)"
+        )
     if args.set == "single-paragraph":
         items = select_single_paragraph(out, args.seed)
-        summary = write_corpus(out, items, args.seed, split_note="test only; checks the single-paragraph coverage rule")
+        summary = write_corpus(
+            out, items, args.seed, split_note="test only; checks the single-paragraph coverage rule"
+        )
     else:
         items = select(out, DEFAULT_QUOTAS, args.seed)
         assign_splits(items, args.seed)
         summary = write_corpus(out, items, args.seed)
-    print(json.dumps({"manifest": str(out / "manifest.jsonl"), "counts": summary["counts"], "manifest_sha256": summary["manifest_sha256"]}, ensure_ascii=True))
+    print(
+        json.dumps(
+            {
+                "manifest": str(out / "manifest.jsonl"),
+                "counts": summary["counts"],
+                "manifest_sha256": summary["manifest_sha256"],
+            },
+            ensure_ascii=True,
+        )
+    )
 
 
 if __name__ == "__main__":

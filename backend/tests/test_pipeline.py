@@ -36,7 +36,9 @@ def test_json_happy_path_weighted():
     ("word_start", "right_start", "joins_previous"),
     [(1196, "rfall", True), (1200, "waterfall", False)],
 )
-def test_hard_split_preserves_word_boundary_for_writing_history(word_start, right_start, joins_previous):
+def test_hard_split_preserves_word_boundary_for_writing_history(
+    word_start, right_start, joins_previous
+):
     prefix = ("we followed the river with our guide " * 30).strip()
     raw = prefix.ljust(word_start) + "waterfall follows the path with loose stones"
     scored = []
@@ -63,12 +65,13 @@ def test_mismatch_english_on_chinese():
     assert ei.value.code == "language_mismatch"
 
 
-
 def test_excluded_references_do_not_change_score_or_model_input():
     seen = []
+
     def score(text, lang):
         seen.append(text)
         return 0.2
+
     body = "This paragraph describes a local visit with enough detail for the detector. " * 5
     text = body + "\n\nReferences\n\n" + "AI text " * 50
     out = run_detect("en", text, None, None, score)

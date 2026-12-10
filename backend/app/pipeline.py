@@ -10,7 +10,15 @@ from app.errors import DISCLAIMER, DetectError
 from app.explain import basis, reading, review_outlook
 from app.extract import ExtractedText, extract_from_bytes
 from app.language import check_language
-from app.length import EN_MAX_WORDS, LONG_DOCUMENT_MAX_SEGMENTS, SENTENCE_REVIEW_MAX_CHARS, ZH_MAX_CHARS, check_length, count_chars, count_words
+from app.length import (
+    EN_MAX_WORDS,
+    LONG_DOCUMENT_MAX_SEGMENTS,
+    SENTENCE_REVIEW_MAX_CHARS,
+    ZH_MAX_CHARS,
+    check_length,
+    count_chars,
+    count_words,
+)
 from app.learner_verdict import guard_verdict
 from app.markers import find_markers
 from app.model_artifacts import MODEL_IDS
@@ -61,13 +69,21 @@ def run_detect(
         extracted.text, extracted.natural_paragraphs
     )
     document_length = check_length(
-        scored_text, lang, floor=length_floor, allow_long_document=calibration_scope == "document",
+        scored_text,
+        lang,
+        floor=length_floor,
+        allow_long_document=calibration_scope == "document",
     )
     threshold = ZH_MAX_CHARS if lang == "zh" else EN_MAX_WORDS
-    long_document = {"length": document_length, "threshold": threshold} if document_length > threshold else None
+    long_document = (
+        {"length": document_length, "threshold": threshold} if document_length > threshold else None
+    )
     check_language(scored_text, lang)
     sections = split_paragraphs_with_joins(
-        scored_text, lang, scored_natural, preserve_spacing=long_document is not None,
+        scored_text,
+        lang,
+        scored_natural,
+        preserve_spacing=long_document is not None,
         ignored=ignored if long_document is not None else None,
     )
     if long_document is not None and len(sections) > LONG_DOCUMENT_MAX_SEGMENTS:
@@ -82,11 +98,20 @@ def run_detect(
         raise DetectError("infer_failed") from exc
     model_id = MODEL_IDS[lang]
     calibration = resolve_calibration(
-        lang, model_id, model_revision, count_chars("".join(parts)), scope=calibration_scope, genre=genre,
+        lang,
+        model_id,
+        model_revision,
+        count_chars("".join(parts)),
+        scope=calibration_scope,
+        genre=genre,
     )
     applied_genre = genre if calibration["applied"] else None
     agg = aggregate(
-        parts, probs, lang, low=calibration["low"], high=calibration["high"],
+        parts,
+        probs,
+        lang,
+        low=calibration["low"],
+        high=calibration["high"],
         genre=applied_genre,
     )
     reviews = None
@@ -100,10 +125,16 @@ def run_detect(
                 reviews = [run_sentences(lang, p, score_fn, score_many=score_many) for p in parts]
         return reviews
 
-    agg, adjustment = guard_verdict(agg, lang, calibration, genre, sentence_reviews, long_document=long_document)
+    agg, adjustment = guard_verdict(
+        agg, lang, calibration, genre, sentence_reviews, long_document=long_document
+    )
     outlook = review_outlook(agg)
     threshold_basis = basis(
-        model_id, lang, low_score=calibration["low"], high_score=calibration["high"], genre=applied_genre,
+        model_id,
+        lang,
+        low_score=calibration["low"],
+        high_score=calibration["high"],
+        genre=applied_genre,
     )
     interpretation = reading(agg, adjustment)
     result = {
@@ -139,14 +170,27 @@ def run_detect(
                 "score": p.score,
                 "verdict": p.verdict,
                 "char_count": p.char_count,
-                **({"sentences": reviews[p.index]["sentences"], "sentenceNote": reviews[p.index]["note"]} if reviews is not None else {}),
+                **(
+                    {
+                        "sentences": reviews[p.index]["sentences"],
+                        "sentenceNote": reviews[p.index]["note"],
+                    }
+                    if reviews is not None
+                    else {}
+                ),
             }
             for p in agg.paragraphs
         ],
     }
     if long_document is not None:
         result["long_document"] = long_document
-    if lang == "en" and calibration_scope == "document" and agg.verdict == "low" and second_score_fn is not None and long_document is None:
+    if (
+        lang == "en"
+        and calibration_scope == "document"
+        and agg.verdict == "low"
+        and second_score_fn is not None
+        and long_document is None
+    ):
         try:
             second_score = second_score_fn(scored_text)
             if second_score is None or not isfinite(second_score) or not 0 <= second_score <= 1:
@@ -162,8 +206,11 @@ def run_detect(
         if result["paraphrase_review"]:
             note = "Vanguard 原始分仍较低；可选英文第二模型提示需人工复核，因此整篇改为不确定。这不是 AI 生成证据。"
             result.update(
-                verdict="uncertain", reading=note, review_risk="unclear",
-                review_label="作业审查：英文第二模型建议复核", review=note,
+                verdict="uncertain",
+                reading=note,
+                review_risk="unclear",
+                review_label="作业审查：英文第二模型建议复核",
+                review=note,
                 explanation="\n".join([threshold_basis, note, calibration["note"]]),
             )
     return result

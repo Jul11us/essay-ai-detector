@@ -29,7 +29,11 @@ def count_words(text: str) -> int:
 
 
 def check_length(
-    text: str, lang: str, *, floor: int | None = None, allow_long_document: bool = False,
+    text: str,
+    lang: str,
+    *,
+    floor: int | None = None,
+    allow_long_document: bool = False,
 ) -> int:
     """校验并返回正文长度：中文非空白字符数，英文词数。"""
     n_chars = count_chars(text)
@@ -37,7 +41,9 @@ def check_length(
     minimum = (ZH_MIN_CHARS if lang == "zh" else EN_MIN_CHARS) if floor is None else floor
     if n_chars < minimum:
         raise DetectError(short)
-    length, threshold = (n_chars, ZH_MAX_CHARS) if lang == "zh" else (count_words(text), EN_MAX_WORDS)
+    length, threshold = (
+        (n_chars, ZH_MAX_CHARS) if lang == "zh" else (count_words(text), EN_MAX_WORDS)
+    )
     if length > threshold and (not allow_long_document or len(text) > LONG_DOCUMENT_MAX_CHARS):
         raise DetectError("too_long")
     return length

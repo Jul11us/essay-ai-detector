@@ -5,7 +5,11 @@ import os
 import threading
 from pathlib import Path
 
-from app.model_artifacts import EN_REVIEW_MODEL_COMMIT, EN_REVIEW_MODEL_ID, verify_en_review_artifacts
+from app.model_artifacts import (
+    EN_REVIEW_MODEL_COMMIT,
+    EN_REVIEW_MODEL_ID,
+    verify_en_review_artifacts,
+)
 
 REVIEW_THRESHOLD = 0.2915322184562683
 logger = logging.getLogger(__name__)
@@ -13,7 +17,11 @@ logger = logging.getLogger(__name__)
 
 def default_en_review_path() -> Path:
     override = os.environ.get("EN_REVIEW_MODEL_PATH")
-    return Path(override) if override else Path(__file__).resolve().parents[2] / "experiments/models/openai-detector"
+    return (
+        Path(override)
+        if override
+        else Path(__file__).resolve().parents[2] / "experiments/models/openai-detector"
+    )
 
 
 class EnglishSecondOpinion:
@@ -58,12 +66,22 @@ class EnglishSecondOpinion:
         verify_en_review_artifacts(path)
         tokenizer = AutoTokenizer.from_pretrained(str(path), local_files_only=True)
         model, loading = AutoModelForSequenceClassification.from_pretrained(
-            str(path), local_files_only=True, use_safetensors=True,
-            attn_implementation="eager", output_loading_info=True,
+            str(path),
+            local_files_only=True,
+            use_safetensors=True,
+            attn_implementation="eager",
+            output_loading_info=True,
         )
         # 历史快照带 pooler；序列分类头只读取 sequence_output，不使用 pooler。
         unused = {"roberta.pooler.dense.bias", "roberta.pooler.dense.weight"}
-        assert_clean_loading({**loading, "unexpected_keys": [key for key in loading.get("unexpected_keys", []) if key not in unused]})
+        assert_clean_loading(
+            {
+                **loading,
+                "unexpected_keys": [
+                    key for key in loading.get("unexpected_keys", []) if key not in unused
+                ],
+            }
+        )
         if model.config.id2label != {0: "Fake", 1: "Real"}:
             raise RuntimeError("英文复核模型标签与锁定配置不符")
         model.to(torch.device("cpu"))

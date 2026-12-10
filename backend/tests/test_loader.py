@@ -15,9 +15,7 @@ from app.loader import ModelHub, assert_clean_loading
 
 
 def test_clean_loading_passes():
-    assert_clean_loading(
-        {"missing_keys": [], "unexpected_keys": [], "mismatched_keys": []}
-    )
+    assert_clean_loading({"missing_keys": [], "unexpected_keys": [], "mismatched_keys": []})
 
 
 def test_missing_keys_are_fatal():
@@ -45,7 +43,9 @@ def test_absent_keys_are_treated_as_clean():
 
 
 @pytest.mark.parametrize("extra_tokenizer_file", ["tokenizer.json", "added_tokens.json"])
-def test_artifact_checks_reject_corrupt_weights_and_extra_chinese_tokenizer(tmp_path, monkeypatch, extra_tokenizer_file):
+def test_artifact_checks_reject_corrupt_weights_and_extra_chinese_tokenizer(
+    tmp_path, monkeypatch, extra_tokenizer_file
+):
     weights = tmp_path / "pytorch_model.bin"
     hashes = {weights.name: hashlib.sha256(b"expected weights").hexdigest()}
     monkeypatch.setitem(model_artifacts.MODEL_SHA256, "zh", hashes)
@@ -66,9 +66,13 @@ def test_chinese_download_retries_incomplete_cache_at_same_revision(tmp_path, mo
     cached.mkdir()
     complete.mkdir()
     (complete / "vocab.txt").write_bytes(b"expected vocab")
-    monkeypatch.setitem(model_artifacts.MODEL_SHA256, "zh", {
-        "vocab.txt": hashlib.sha256(b"expected vocab").hexdigest(),
-    })
+    monkeypatch.setitem(
+        model_artifacts.MODEL_SHA256,
+        "zh",
+        {
+            "vocab.txt": hashlib.sha256(b"expected vocab").hexdigest(),
+        },
+    )
     monkeypatch.delenv("ZH_MODEL_PATH", raising=False)
     calls = []
 
@@ -159,11 +163,11 @@ def test_english_sentence_cache_keeps_order_and_evicts_least_recently_used(monke
     ordered, reversed_order = ["one", "four"], ["four", "one"]
     scores = hub.score_many(ordered, "en")
     scores[0] = 0
-    assert hub.score_many(reversed_order, "en") == [.4, .3]
-    assert hub.score_many(ordered, "en") == [.3, .4]
+    assert hub.score_many(reversed_order, "en") == [0.4, 0.3]
+    assert hub.score_many(ordered, "en") == [0.3, 0.4]
     hub.score_many(["new"], "en")
-    assert hub.score_many(ordered, "en") == [.3, .4]
-    assert hub.score_many(reversed_order, "en") == [.4, .3]
+    assert hub.score_many(ordered, "en") == [0.3, 0.4]
+    assert hub.score_many(reversed_order, "en") == [0.4, 0.3]
     assert calls == [(texts, "en") for texts in (ordered, reversed_order, ["new"], reversed_order)]
 
 
@@ -177,9 +181,9 @@ def test_english_paragraph_cache_reuses_only_exact_text(monkeypatch):
         return len(text) / 100
 
     monkeypatch.setattr(hub, "_forward", forward)
-    assert hub.score("original", "en") == .08
-    assert hub.score("edited", "en") == .06
-    assert hub.score("original", "en") == .08
-    assert hub.score("original", "zh") == .08
-    assert hub.score("original", "zh") == .08
+    assert hub.score("original", "en") == 0.08
+    assert hub.score("edited", "en") == 0.06
+    assert hub.score("original", "en") == 0.08
+    assert hub.score("original", "zh") == 0.08
+    assert hub.score("original", "zh") == 0.08
     assert calls == [("original", "en"), ("edited", "en"), ("original", "zh"), ("original", "zh")]

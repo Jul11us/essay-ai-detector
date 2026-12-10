@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from statistics import pstdev
 
 from app.length import count_chars, count_words
-from calibration import DEFAULT_HIGH, DEFAULT_LOW, document_verdict
+from app.calibration_fit import DEFAULT_HIGH, DEFAULT_LOW, document_verdict
 
 
 # 判定门槛。尚未用带真值的样本校准，见 docs/benchmark.md。
@@ -50,8 +50,12 @@ def paragraph_verdict(score: float) -> str:
 
 
 def aggregate(
-    paragraphs: list[str], probs: list[float], lang: str,
-    *, low: float = LOW_SCORE, high: float = HIGH_SCORE,
+    paragraphs: list[str],
+    probs: list[float],
+    lang: str,
+    *,
+    low: float = LOW_SCORE,
+    high: float = HIGH_SCORE,
     genre: str | None = None,
 ) -> AggregateResult:
     if len(paragraphs) != len(probs):
@@ -71,7 +75,9 @@ def aggregate(
     else:
         confidence = "medium"
     mixed_variance = std >= 0.25
-    verdict = document_verdict(score, confidence, low, high, genre=genre, char_count=n_chars, lang=lang)
+    verdict = document_verdict(
+        score, confidence, low, high, genre=genre, char_count=n_chars, lang=lang
+    )
     items = tuple(
         ParagraphScore(
             index=i,

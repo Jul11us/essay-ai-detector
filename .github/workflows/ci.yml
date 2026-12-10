@@ -14,8 +14,8 @@ jobs:
       MKL_NUM_THREADS: "2"
       HF_HOME: ${{ github.workspace }}/.hf-cache
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -47,7 +47,7 @@ jobs:
           python backend/benchmark.py experiments/benchmark-private/accuracy-cred/manifest.jsonl --out experiments/benchmark-private/accuracy-cred/report.json
       - name: Gate false flags and misses
         run: python backend/accuracy_gate.py experiments/benchmark-private/accuracy-ci/report.json experiments/benchmark-private/accuracy-cred/report.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: accuracy-report
@@ -62,8 +62,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -71,6 +71,11 @@ jobs:
       # CPU 版 torch 比默认的 CUDA 版小得多；默认测试不加载模型权重。
       - run: pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r requirements-dev.txt
+      # 全仓库 Python 共用根目录的 ruff.toml，所以从仓库根目录检查三个目录。
+      - run: ruff format --check backend scripts experiments
+        working-directory: .
+      - run: ruff check backend scripts experiments
+        working-directory: .
       - run: python -m pytest -q
 
   frontend:
@@ -79,22 +84,23 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test
       - run: npm run build
 
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -102,7 +108,7 @@ jobs:
       # 冒烟测试用假模型，不需要权重；后端依赖（含 CPU 版 torch）照常装。
       - run: pip install -r backend/requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r backend/requirements.txt
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -115,7 +121,7 @@ jobs:
         working-directory: frontend
         env:
           CI: "true"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -126,9 +132,9 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
           context: .
           load: true

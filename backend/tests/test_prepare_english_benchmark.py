@@ -1,4 +1,5 @@
 """Regression checks for the English corpus: provenance, eligibility and split leakage."""
+
 import importlib.util
 import io
 import json
@@ -16,7 +17,10 @@ import benchmark  # noqa: E402
 
 
 def essay(tag, index):
-    return f"{tag} essay {index} opening.\n\n" + f"Paragraph about {tag} topic {index} with reasons and examples. " * 12
+    return (
+        f"{tag} essay {index} opening.\n\n"
+        + f"Paragraph about {tag} topic {index} with reasons and examples. " * 12
+    )
 
 
 def fake_ghost(out, folder, index):
@@ -27,7 +31,15 @@ def fake_fetch(out, name):
     if name.startswith("detectrl_") and name != "detectrl_arxiv_test.json":
         flat = lambda tag, i: f"{tag} {name} {i} " + "one long paragraph with steady detail " * 12
         rows = [{"text": flat("human", i), "label": "human"} for i in range(6)]
-        rows += [{"text": flat("ai", i), "label": "llm", "llm_type": "ChatGPT", "data_type": "direct_prompt"} for i in range(6)]
+        rows += [
+            {
+                "text": flat("ai", i),
+                "label": "llm",
+                "llm_type": "ChatGPT",
+                "data_type": "direct_prompt",
+            }
+            for i in range(6)
+        ]
         rows += [{"text": essay("multi", i), "label": "human"} for i in range(3)]
         return json.dumps(rows).encode()
     if name == "ellipse_train.csv":
@@ -40,7 +52,15 @@ def fake_fetch(out, name):
         lines += [f'{i},P{i % 2},{model},"{essay(name + model, i)}"' for i in range(10)]
         return "\n".join(lines).encode()
     rows = [{"text": essay("arxiv-human", i), "label": "human"} for i in range(6)]
-    rows += [{"text": essay("arxiv-ai", i), "label": "llm", "llm_type": "ChatGPT", "data_type": "direct_prompt"} for i in range(6)]
+    rows += [
+        {
+            "text": essay("arxiv-ai", i),
+            "label": "llm",
+            "llm_type": "ChatGPT",
+            "data_type": "direct_prompt",
+        }
+        for i in range(6)
+    ]
     return json.dumps(rows).encode()
 
 
@@ -82,10 +102,16 @@ def test_pairs_and_shared_prompts_never_cross_splits(tmp_path):
     splits = {}
     for row in rows:
         assert splits.setdefault(row["group_id"], row["split"]) == row["split"]
-    ghost_pairs = [r for r in rows if r["group_id"].startswith("ghostbuster-essay-") and "claude" not in r["group_id"]]
+    ghost_pairs = [
+        r
+        for r in rows
+        if r["group_id"].startswith("ghostbuster-essay-") and "claude" not in r["group_id"]
+    ]
     assert {r["label"] for r in ghost_pairs} == {"human", "ai"}
     assert {r["split"] for r in rows} == {"calibration", "test"}
-    assert {r["group_id"] for r in rows if r["source"] == "ELLIPSE corpus"} <= {f"ellipse-prompt-prompt-{i}" for i in range(3)}
+    assert {r["group_id"] for r in rows if r["source"] == "ELLIPSE corpus"} <= {
+        f"ellipse-prompt-prompt-{i}" for i in range(3)
+    }
     assert {r["split"] for r in rows if r["domain"] == "paper"} == {"test"}
 
 
@@ -101,7 +127,9 @@ def test_ineligible_texts_are_rejected(text):
 
 def test_shortfall_and_checksum_mismatch_fail_loudly(tmp_path):
     with pytest.raises(ValueError, match="Not enough"):
-        prepare.select(tmp_path, {("ellipse", "human", None): 50}, 1, fetch_ghost=fake_ghost, fetch=fake_fetch)
+        prepare.select(
+            tmp_path, {("ellipse", "human", None): 50}, 1, fetch_ghost=fake_ghost, fetch=fake_fetch
+        )
     raw = tmp_path / "raw" / "ellipse_train.csv"
     raw.parent.mkdir(parents=True)
     raw.write_text("tampered")
@@ -122,19 +150,36 @@ class _Response(io.BytesIO):
 
 
 def test_truncated_ghostbuster_download_is_not_cached(tmp_path, monkeypatch):
-    monkeypatch.setattr(prepare.urllib.request, "urlopen", lambda *a, **k: _Response(b"partial", 100))
+    monkeypatch.setattr(
+        prepare.urllib.request, "urlopen", lambda *a, **k: _Response(b"partial", 100)
+    )
     with pytest.raises(ValueError, match="Truncated"):
         prepare.fetch_ghostbuster(tmp_path, "human", 1)
     assert not (tmp_path / "raw" / "ghostbuster" / "human" / "1.txt").exists()
-    monkeypatch.setattr(prepare.urllib.request, "urlopen", lambda *a, **k: _Response(b"complete", 8))
+    monkeypatch.setattr(
+        prepare.urllib.request, "urlopen", lambda *a, **k: _Response(b"complete", 8)
+    )
     assert prepare.fetch_ghostbuster(tmp_path, "human", 1) == "complete"
 
 
 def test_single_paragraph_set_is_test_only_and_single_paragraph(tmp_path):
-    items = prepare.select_single_paragraph(tmp_path, 5, fetch=lambda out, name: (
-        "text_id_kaggle,full_text,grade,prompt\n" + "\n".join(
-            f'S{i},"{"learner wrote one paragraph about school life " * 14}{i}",9,P' for i in range(6))).encode()
-        if name == "ellipse_train.csv" else fake_fetch(out, name), ellipse=4, per_domain=3)
+    items = prepare.select_single_paragraph(
+        tmp_path,
+        5,
+        fetch=lambda out, name: (
+            (
+                "text_id_kaggle,full_text,grade,prompt\n"
+                + "\n".join(
+                    f'S{i},"{"learner wrote one paragraph about school life " * 14}{i}",9,P'
+                    for i in range(6)
+                )
+            ).encode()
+            if name == "ellipse_train.csv"
+            else fake_fetch(out, name)
+        ),
+        ellipse=4,
+        per_domain=3,
+    )
     summary = prepare.write_corpus(tmp_path, items, 5, split_note="test only")
     rows = benchmark.load_manifest(tmp_path / "manifest.jsonl")
     assert len(rows) == 4 + 3 * 2 * 3 and summary["split"] == "test only"

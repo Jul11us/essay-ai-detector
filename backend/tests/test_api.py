@@ -24,10 +24,13 @@ def test_health():
     assert r.status_code == 200
 
 
-@pytest.mark.parametrize(("lang", "first", "last", "expected"), [
-    ("zh", "甲" * 10500, "乙" * 3500, 0.25),
-    ("en", "red fish. " * 4200, "blue cat. " * 1400, 0.25),
-])
+@pytest.mark.parametrize(
+    ("lang", "first", "last", "expected"),
+    [
+        ("zh", "甲" * 10500, "乙" * 3500, 0.25),
+        ("en", "red fish. " * 4200, "blue cat. " * 1400, 0.25),
+    ],
+)
 def test_detect_long_document_aggregates_bounded_segments(monkeypatch, lang, first, last, expected):
     seen = []
 
@@ -88,9 +91,12 @@ def test_long_chinese_document_stays_uncertain_when_every_segment_is_high(monkey
     assert "中文长文档" in result["verdict_adjustment"]["note"]
 
 
-@pytest.mark.parametrize(("lang", "text", "length", "threshold"), [
-    ("en", "word " * 8200, 8200, 8000),
-])
+@pytest.mark.parametrize(
+    ("lang", "text", "length", "threshold"),
+    [
+        ("en", "word " * 8200, 8200, 8000),
+    ],
+)
 def test_long_document_high_when_long_rule_holds(monkeypatch, lang, text, length, threshold):
     monkeypatch.setitem(hub.loaded, lang, True)
     monkeypatch.setattr(hub, "score", lambda *_: 0.99)
@@ -104,19 +110,28 @@ def test_long_document_high_when_long_rule_holds(monkeypatch, lang, text, length
     assert result["verdict_adjustment"] is None
 
 
-@pytest.mark.parametrize(("lang", "high", "low", "repeats"), [
-    ("zh", "甲" * 780, "乙" * 200, 2),
-    ("en", "alpha " * 190, "omega " * 50, 7),
-])
-@pytest.mark.parametrize(("high_score", "low_score", "share"), [
-    (1.0, 0.70, 0.6),  # length-weighted score >= 90%, but only 60% of segments are high
-    (0.85, 0.85, 1.0),  # every segment high, but the whole score is below 90%
-])
+@pytest.mark.parametrize(
+    ("lang", "high", "low", "repeats"),
+    [
+        ("zh", "甲" * 780, "乙" * 200, 2),
+        ("en", "alpha " * 190, "omega " * 50, 7),
+    ],
+)
+@pytest.mark.parametrize(
+    ("high_score", "low_score", "share"),
+    [
+        (1.0, 0.70, 0.6),  # length-weighted score >= 90%, but only 60% of segments are high
+        (0.85, 0.85, 1.0),  # every segment high, but the whole score is below 90%
+    ],
+)
 def test_long_document_high_needs_score_and_segment_share(
-        monkeypatch, lang, high, low, repeats, high_score, low_score, share):
+    monkeypatch, lang, high, low, repeats, high_score, low_score, share
+):
     text = "\n\n".join(([high.strip()] * 6 + [low.strip()] * 4) * repeats)
     monkeypatch.setitem(hub.loaded, lang, True)
-    monkeypatch.setattr(hub, "score", lambda t, *_: high_score if t.startswith(high[:3]) else low_score)
+    monkeypatch.setattr(
+        hub, "score", lambda t, *_: high_score if t.startswith(high[:3]) else low_score
+    )
 
     def unexpected_sentence_review(*_):
         pytest.fail("A long document failing the long-document rule needs no sentence review")
@@ -129,18 +144,26 @@ def test_long_document_high_needs_score_and_segment_share(
     assert result["verdict"] == "uncertain"
     assert result["verdict_adjustment"] | {"note": None} == {
         "code": "long_document_high_guard",
-        "observed": result["long_document"]["length"], "threshold": result["long_document"]["threshold"],
-        "score": result["score"], "min_score": 0.9,
-        "high_segment_share": share, "min_high_segment_share": 0.7,
-        "original_verdict": "high", "verdict": "uncertain", "note": None,
+        "observed": result["long_document"]["length"],
+        "threshold": result["long_document"]["threshold"],
+        "score": result["score"],
+        "min_score": 0.9,
+        "high_segment_share": share,
+        "min_high_segment_share": 0.7,
+        "original_verdict": "high",
+        "verdict": "uncertain",
+        "note": None,
     }
     assert (result["score"] >= 0.9) == (share < 0.7)
 
 
-@pytest.mark.parametrize("text", [
-    "甲" * (LONG_DOCUMENT_MAX_CHARS + 1),
-    "\n\n".join(["甲" * 20] * (LONG_DOCUMENT_MAX_SEGMENTS + 1)),
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "甲" * (LONG_DOCUMENT_MAX_CHARS + 1),
+        "\n\n".join(["甲" * 20] * (LONG_DOCUMENT_MAX_SEGMENTS + 1)),
+    ],
+)
 def test_detect_rejects_long_document_over_work_budget(monkeypatch, text):
     def unexpected_score(*_):
         pytest.fail("Work budget must be checked before model inference")
@@ -155,7 +178,16 @@ def test_detect_rejects_long_document_over_work_budget(monkeypatch, text):
 def test_preview_extracts_file_without_model():
     hub.loaded = {"zh": False, "en": False}
     c = TestClient(app)
-    r = c.post("/api/preview", files={"file": ("essay.txt", "First paragraph.\n\nSecond paragraph.".encode("utf-8"), "text/plain")})
+    r = c.post(
+        "/api/preview",
+        files={
+            "file": (
+                "essay.txt",
+                "First paragraph.\n\nSecond paragraph.".encode("utf-8"),
+                "text/plain",
+            )
+        },
+    )
     assert r.status_code == 200
     assert r.json()["text"] == "First paragraph.\n\nSecond paragraph."
     assert "score" not in r.json()
@@ -209,7 +241,10 @@ def test_inflating_docx_gets_a_clear_error_on_both_upload_paths(monkeypatch):
     src = BytesIO()
     doc.save(src)
     out = BytesIO()
-    with zipfile.ZipFile(BytesIO(src.getvalue())) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+    with (
+        zipfile.ZipFile(BytesIO(src.getvalue())) as zin,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
         for info in zin.infolist():
             zout.writestr(info, zin.read(info.filename))
         zout.writestr("word/media/padding.bin", b"\0" * 2_000_000)
@@ -316,19 +351,24 @@ def test_paragraph_scope_accepts_a_single_block():
     rejected = c.post("/api/detect", json={"lang": "en", "text": text})
     assert rejected.status_code == 400
     assert rejected.json()["error"] == "too_short"
-    accepted = c.post(
-        "/api/detect", json={"lang": "en", "text": text, "scope": "paragraph"}
-    )
+    accepted = c.post("/api/detect", json={"lang": "en", "text": text, "scope": "paragraph"})
     assert accepted.status_code == 200
     assert accepted.json()["paragraphs"][0]["score"] == 0.2
 
 
-@pytest.mark.parametrize(("lang", "text", "length", "segment_lengths"), [
-    ("en", "red fish. " * 135, 270, [266]),
-    ("zh", "甲" * 800 + "短结尾", 803, [800]),
-])
+@pytest.mark.parametrize(
+    ("lang", "text", "length", "segment_lengths"),
+    [
+        ("en", "red fish. " * 135, 270, [266]),
+        ("zh", "甲" * 800 + "短结尾", 803, [800]),
+    ],
+)
 def test_paragraph_recheck_reports_length_before_scoring_segmentation(
-    monkeypatch, lang, text, length, segment_lengths,
+    monkeypatch,
+    lang,
+    text,
+    length,
+    segment_lengths,
 ):
     monkeypatch.setitem(hub.loaded, lang, True)
     r = TestClient(app).post("/api/detect", json={"lang": lang, "text": text, "scope": "paragraph"})
@@ -390,7 +430,10 @@ def test_sentences_endpoint_takes_lower_of_single_and_context():
     hub.score = lambda text, lang: 0.9 if "robot" in text else 0.1
     r = c.post(
         "/api/sentences",
-        json={"lang": "en", "text": "A robot wrote this long line. A person wrote this other line."},
+        json={
+            "lang": "en",
+            "text": "A robot wrote this long line. A person wrote this other line.",
+        },
     )
     assert r.status_code == 200
     rows = r.json()["sentences"]

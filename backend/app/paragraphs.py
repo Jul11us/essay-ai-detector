@@ -43,7 +43,8 @@ def _chunk_chars(text: str, limit: int) -> list[ScoringSegment]:
 
 
 def _clean_with_joins(
-    parts: list[ScoringSegment], ignored: list[dict[str, str]] | None = None,
+    parts: list[ScoringSegment],
+    ignored: list[dict[str, str]] | None = None,
 ) -> list[ScoringSegment]:
     cleaned = []
     skipped = False
@@ -156,7 +157,7 @@ def prepare_scoring_text(
             blocks.append("\n".join(lines))
         else:
             before = "\n".join(lines[:heading_index]).strip()
-            after = "\n".join(lines[heading_index + 1:]).strip()
+            after = "\n".join(lines[heading_index + 1 :]).strip()
             if before:
                 blocks.append(before)
             blocks.append(lines[heading_index].strip())

@@ -29,6 +29,7 @@ def batch_size_for(width: int) -> int:
         return _BATCH_CAP
     return max(1, min(_BATCH_CAP, _BATCH_SQ_BUDGET // (width * width)))
 
+
 _AI_MARKERS = ("ai", "generated", "machine", "fake", "机器", "生成", "伪造")
 _HUMAN_MARKERS = ("human", "real", "original", "人类", "真人", "人写")
 _GENERIC_LABEL = re.compile(r"^label[_-]?\d+$", re.I)
@@ -216,7 +217,9 @@ def _short_batch_spans(widths: list[int], compact: bool) -> Iterator[tuple[int, 
         costs.append(cost)
         starts.append(start)
     baseline = list(greedy)
-    if costs[-1] >= sum(_CPU_BATCH_COST + (end - start) * widths[end - 1] for start, end in baseline):
+    if costs[-1] >= sum(
+        _CPU_BATCH_COST + (end - start) * widths[end - 1] for start, end in baseline
+    ):
         yield from baseline
         return
     spans = []

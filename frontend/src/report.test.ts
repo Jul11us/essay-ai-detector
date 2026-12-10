@@ -46,6 +46,9 @@ describe("buildReportHtml", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).not.toContain("<script>");
     expect(html).toContain("不能作为学术不端认定依据");
+    // 标签本身要说明这是模型原始分数，不能写成“AI 率”（会被读成占比）。
+    expect(html).toContain("模型原始分：");
+    expect(html).not.toContain("AI 率");
     expect(html).toContain("综上所述");
     expect(html).toContain("不是学校");
     expect(html).toContain("2026-09-27");
@@ -55,27 +58,56 @@ describe("buildReportHtml", () => {
 
   it("includes a separate paste-and-reword advisory without changing the verdict", () => {
     const normal = buildReportHtml(DATA);
-    const html = buildReportHtml({ ...DATA, draft_process: { kind: "paste_reworded", percent: 93 } });
+    const html = buildReportHtml({
+      ...DATA,
+      draft_process: { kind: "paste_reworded", percent: 93 },
+    });
     expect(normal).not.toContain("建议核对可能的改写");
     expect(html).toContain("建议核对可能的改写");
     expect(html).toContain("93%");
-    expect(html.match(/<p class="score">[^<]+/)?.[0]).toBe(normal.match(/<p class="score">[^<]+/)?.[0]);
+    expect(html.match(/<p class="score">[^<]+/)?.[0]).toBe(
+      normal.match(/<p class="score">[^<]+/)?.[0],
+    );
   });
 
   it("exports escaped paragraph evidence in single and bilingual reports without marking other paragraphs", () => {
-    const high: DetectOk = { ...DATA, paragraphs: [...DATA.paragraphs, {
-      ...DATA.paragraphs[0], index: 1, score: .92, verdict: "high",
-      sentences: [{ text: "<script>flagged</script>", score: .84, verdict: "high", highlight: "high",
-        observations: [{ phrase: "<b>cue</b>", count: 1 }] }],
-    }] };
+    const high: DetectOk = {
+      ...DATA,
+      paragraphs: [
+        ...DATA.paragraphs,
+        {
+          ...DATA.paragraphs[0],
+          index: 1,
+          score: 0.92,
+          verdict: "high",
+          sentences: [
+            {
+              text: "<script>flagged</script>",
+              score: 0.84,
+              verdict: "high",
+              highlight: "high",
+              observations: [{ phrase: "<b>cue</b>", count: 1 }],
+            },
+          ],
+        },
+      ],
+    };
     const single = buildReportHtml(high);
-    const bilingual = buildBilingualReport({ lang: "bi", note: "", disclaimer: "", en: { ...high, lang: "en" }, zh: high });
+    const bilingual = buildBilingualReport({
+      lang: "bi",
+      note: "",
+      disclaimer: "",
+      en: { ...high, lang: "en" },
+      zh: high,
+    });
     expect(single.match(/本段为何判为较高/g)).toHaveLength(1);
     expect(bilingual.match(/本段为何判为较高/g)).toHaveLength(2);
     for (const html of [single, bilingual]) {
       expect(html).toContain("本段模型分数 92.0%，达到 75% 的较高门槛。");
       expect(html).toContain("分数最高的句子：「&lt;script&gt;flagged&lt;/script&gt;」（84.0%）。");
-      expect(html).toContain("用语观察（仅供讨论，不是模型打分依据）：「&lt;b&gt;cue&lt;/b&gt;」。");
+      expect(html).toContain(
+        "用语观察（仅供讨论，不是模型打分依据）：「&lt;b&gt;cue&lt;/b&gt;」。",
+      );
       expect(html).not.toContain("<script>");
     }
   });

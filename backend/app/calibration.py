@@ -1,4 +1,5 @@
 """Opt-in document thresholds; default display thresholds stay available on failure."""
+
 from __future__ import annotations
 
 import json
@@ -7,7 +8,13 @@ import os
 import re
 from pathlib import Path
 
-from calibration import DEFAULT_HIGH, DEFAULT_LOW, GENERIC_PROFILE_VERSION, ZH_GENRES, wilson_interval
+from app.calibration_fit import (
+    DEFAULT_HIGH,
+    DEFAULT_LOW,
+    GENERIC_PROFILE_VERSION,
+    ZH_GENRES,
+    wilson_interval,
+)
 
 
 def _reject_constant(value: str):
@@ -27,7 +34,9 @@ def _read_profile(path: Path) -> dict:
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Profile too large")
-    profile = json.loads(data.decode("utf-8"), parse_constant=_reject_constant, parse_float=_finite_float)
+    profile = json.loads(
+        data.decode("utf-8"), parse_constant=_reject_constant, parse_float=_finite_float
+    )
     if not isinstance(profile, dict) or type(profile.get("schema_version")) is not int:
         raise ValueError("Invalid profile schema")
     schema, genre = profile["schema_version"], profile.get("genre")
@@ -48,7 +57,12 @@ def _verify_validation(profile: dict, item: dict) -> None:
         raise ValueError("Unresolved validation reasons")
     overlap = item["training_overlap"]
     evidence = overlap.get("evidence")
-    if overlap.get("status") != "excluded" or not isinstance(evidence, list) or not evidence or not all(isinstance(note, str) and note.strip() for note in evidence):
+    if (
+        overlap.get("status") != "excluded"
+        or not isinstance(evidence, list)
+        or not evidence
+        or not all(isinstance(note, str) and note.strip() for note in evidence)
+    ):
         raise ValueError("Model training overlap was not excluded")
     policy = profile["policy"]
     minimum = policy["min_samples_per_class"]
@@ -64,7 +78,12 @@ def _verify_validation(profile: dict, item: dict) -> None:
         for label in ("human", "ai"):
             count = counts[label]
             independent = counts["groups_by_label"][label]
-            if type(count) is not int or type(independent) is not int or count < minimum or independent != count:
+            if (
+                type(count) is not int
+                or type(independent) is not int
+                or count < minimum
+                or independent != count
+            ):
                 raise ValueError("Insufficient independent samples")
         metrics = item[f"{split}_metrics"]
         for label, metric_key, constraint in (
@@ -80,12 +99,19 @@ def _verify_validation(profile: dict, item: dict) -> None:
 
 
 def resolve_calibration(
-    lang: str, model_id: str, revision: str | None, char_count: int,
-    *, scope: str = "document", genre: str | None = None,
+    lang: str,
+    model_id: str,
+    revision: str | None,
+    char_count: int,
+    *,
+    scope: str = "document",
+    genre: str | None = None,
 ) -> dict:
     decision = {
-        "status": "default", "applied": False,
-        "low": DEFAULT_LOW, "high": DEFAULT_HIGH,
+        "status": "default",
+        "applied": False,
+        "low": DEFAULT_LOW,
+        "high": DEFAULT_HIGH,
         "evaluation_unit": "document",
         "note": "尚未启用独立测试通过的整篇阈值；当前使用默认展示门槛。段落和句子着色尚未校准。",
     }
@@ -113,19 +139,30 @@ def resolve_calibration(
             raise ValueError("Invalid profile status")
         low, high = item.get("low"), item.get("high")
         if status == "validated" and not (
-            type(low) in (int, float) and type(high) in (int, float)
-            and math.isfinite(low) and math.isfinite(high) and 0 <= low < high <= 1
+            type(low) in (int, float)
+            and type(high) in (int, float)
+            and math.isfinite(low)
+            and math.isfinite(high)
+            and 0 <= low < high <= 1
         ):
             raise ValueError("Invalid thresholds")
-        if status == "validated" and genre is not None and (low != DEFAULT_LOW or high < DEFAULT_HIGH):
-            raise ValueError("Genre profiles must preserve the low boundary and cannot lower the high boundary")
-        decision.update({
-            "status": status,
-            "profile_version": profile.get("profile_version"),
-            "dataset_fingerprint": profile.get("dataset_fingerprint"),
-            "counts": item.get("counts", {}),
-            "applicability": item.get("applicability", {}),
-        })
+        if (
+            status == "validated"
+            and genre is not None
+            and (low != DEFAULT_LOW or high < DEFAULT_HIGH)
+        ):
+            raise ValueError(
+                "Genre profiles must preserve the low boundary and cannot lower the high boundary"
+            )
+        decision.update(
+            {
+                "status": status,
+                "profile_version": profile.get("profile_version"),
+                "dataset_fingerprint": profile.get("dataset_fingerprint"),
+                "counts": item.get("counts", {}),
+                "applicability": item.get("applicability", {}),
+            }
+        )
         extent_info = item.get("applicability", {})
         if not isinstance(extent_info, dict) or not isinstance(item.get("counts", {}), dict):
             raise ValueError("Invalid metadata")
@@ -140,16 +177,35 @@ def resolve_calibration(
                     raise ValueError("Invalid class count")
         for name in ("source_domains", "writer_groups"):
             entries = extent_info.get(name, [])
-            if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
+            if not isinstance(entries, list) or not all(
+                isinstance(entry, str) for entry in entries
+            ):
                 raise ValueError("Invalid source metadata")
-        if item.get("model_id") != model_id or not isinstance(revision, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", revision) or item.get("model_revision") != revision:
-            decision.update(status="unvalidated", note="校准数据与当前模型版本不一致；当前使用默认展示门槛。")
+        if (
+            item.get("model_id") != model_id
+            or not isinstance(revision, str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", revision)
+            or item.get("model_revision") != revision
+        ):
+            decision.update(
+                status="unvalidated", note="校准数据与当前模型版本不一致；当前使用默认展示门槛。"
+            )
             return decision
-        if status == "validated" and lang == "en" and genre is None and profile.get("profile_version") != GENERIC_PROFILE_VERSION:
-            decision.update(status="unvalidated", note="校准文件早于英文单段判定规则，误报约束需要重新评测；当前使用默认展示门槛。")
+        if (
+            status == "validated"
+            and lang == "en"
+            and genre is None
+            and profile.get("profile_version") != GENERIC_PROFILE_VERSION
+        ):
+            decision.update(
+                status="unvalidated",
+                note="校准文件早于英文单段判定规则，误报约束需要重新评测；当前使用默认展示门槛。",
+            )
             return decision
         if status != "validated":
-            decision["note"] = "候选阈值尚未满足独立测试、样本量或来源核验要求；当前使用默认展示门槛。段落和句子着色尚未校准。"
+            decision["note"] = (
+                "候选阈值尚未满足独立测试、样本量或来源核验要求；当前使用默认展示门槛。段落和句子着色尚未校准。"
+            )
             return decision
         _verify_validation(profile, item)
         extent = item.get("applicability", {}).get("char_count", {})
@@ -163,9 +219,15 @@ def resolve_calibration(
             decision["note"] = "文本长度超出校准样本范围；当前使用默认展示门槛。"
             return decision
         decision.update(
-            applied=True, low=low, high=high,
+            applied=True,
+            low=low,
+            high=high,
             note="整篇档位使用独立测试通过的阈值，仅在所列样本来源与长度范围内验证。分数仍是模型原始分数；段落和句子着色尚未校准。",
         )
     except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError):
-        decision = {**defaults, "status": "unvalidated", "note": "校准文件无法验证；当前使用默认展示门槛。"}
+        decision = {
+            **defaults,
+            "status": "unvalidated",
+            "note": "校准文件无法验证；当前使用默认展示门槛。",
+        }
     return decision

@@ -39,8 +39,10 @@ export const CONF_LABEL: Record<Confidence, string> = {
   high: "高",
 };
 
-export const AI_RATE_LABEL = "AI 率（模型估计）";
-export const AI_RATE_NOTE = "基于模型原始分数，未经作文样本校准；不代表 AI 所写字数占比。";
+// 标签本身要守得住：截图、批量表、复制出去的文字往往只剩标签和数字，脚注会丢。
+// 所以不用“率”（会被读成 AI 所写文字的占比），并在标签里写明这是模型原始分数。
+export const AI_SCORE_SHORT = "AI 倾向分数";
+export const AI_SCORE_NOTE = "未经作文样本校准；不是 AI 所写字数占比，也不是作者为 AI 的概率。";
 
 export const RAW_SCORE_NOTE = "模型原始分不代表 AI 所写字数占比，也不是判定档位。";
 
@@ -48,11 +50,15 @@ export function verdictReasons(data: DetectOk): { label: string; reasons: string
   const low = data.calibration?.applied ? data.calibration.low : 0.4;
   const high = data.calibration?.applied ? data.calibration.high : 0.75;
   const pct = (n: number) => (n * 100).toFixed(1);
-  const reasons = [`低于 ${pct(low)}% 为较低，${pct(low)}%–${pct(high)}% 为不确定，不低于 ${pct(high)}% 为较高（还需满足文本充分度条件）。`];
+  const reasons = [
+    `低于 ${pct(low)}% 为较低，${pct(low)}%–${pct(high)}% 为不确定，不低于 ${pct(high)}% 为较高（还需满足文本充分度条件）。`,
+  ];
   if (data.verdict === "uncertain" && data.verdict_adjustment) {
     reasons.push(data.verdict_adjustment.note);
   } else if (data.score >= high && data.verdict !== "high") {
-    reasons.push(`原始分已达较高门槛，但只有 ${data.char_count} 个已评分字符、${data.paragraphs.length} 个段落，文本充分度为「${CONF_LABEL[data.confidence]}」，所以未判为较高（一般需至少 400 字符且 2 段；单段满 400 字符的英文或论文也可）。`);
+    reasons.push(
+      `原始分已达较高门槛，但只有 ${data.char_count} 个已评分字符、${data.paragraphs.length} 个段落，文本充分度为「${CONF_LABEL[data.confidence]}」，所以未判为较高（一般需至少 400 字符且 2 段；单段满 400 字符的英文或论文也可）。`,
+    );
   } else if (data.score >= low && data.score < high) {
     reasons.push("原始分处于中间档，信号不够一边倒。请结合原句和上下文复核。");
   } else if (data.score < low) {
@@ -112,9 +118,7 @@ export function formatResult(r: DetectOk): string {
     lines.push(`句长节奏：${r.rhythm.label}。${r.rhythm.note}`);
   }
   if (r.markers && r.markers.length) {
-    lines.push(
-      "特征词：" + r.markers.map((m) => `${m.phrase}×${m.count}`).join("，"),
-    );
+    lines.push("特征词：" + r.markers.map((m) => `${m.phrase}×${m.count}`).join("，"));
   }
   if (r.ignored?.length) {
     lines.push(`未参与评分：${r.ignored.map((item) => item.reason + "：" + item.text).join("；")}`);
@@ -125,7 +129,8 @@ export function formatResult(r: DetectOk): string {
       `第${p.index + 1}段 ${formatPercent(p.score)}% ${VERDICT_LABEL[p.verdict]}${note}：${p.excerpt}`,
     );
     const evidence = paragraphEvidence(p);
-    if (evidence.length) lines.push(`  ${PARAGRAPH_EVIDENCE_HEADING}：`, ...evidence.map((item) => `  - ${item}`));
+    if (evidence.length)
+      lines.push(`  ${PARAGRAPH_EVIDENCE_HEADING}：`, ...evidence.map((item) => `  - ${item}`));
   }
   return lines.join("\n");
 }

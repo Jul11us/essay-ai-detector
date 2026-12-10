@@ -1,4 +1,5 @@
 """PERSUADE metadata filters, prompt isolation, deduplication and source pins."""
+
 import importlib.util
 import json
 from collections import Counter
@@ -13,16 +14,32 @@ _SPEC.loader.exec_module(prepare)
 
 
 def essays():
-    return [dict(essay_id_comp=f"essay{i}", full_text=f"Essay {i}. " + "This student wrote a sufficiently long English essay. " * 15,
-                 prompt_name=f"Prompt {i // 3}", grade_level=str(6 + i % 7), ell_status="No", assignment=f"Assignment {i // 3}")
-            for i in range(12)]
+    return [
+        dict(
+            essay_id_comp=f"essay{i}",
+            full_text=f"Essay {i}. "
+            + "This student wrote a sufficiently long English essay. " * 15,
+            prompt_name=f"Prompt {i // 3}",
+            grade_level=str(6 + i % 7),
+            ell_status="No",
+            assignment=f"Assignment {i // 3}",
+        )
+        for i in range(12)
+    ]
 
 
 def test_deterministic_prompt_isolation_balancing_and_provenance(tmp_path):
     source = essays()
     rows = prepare.select(source + source, {"prompt-0", "prompt-1"}, set(), 4, 7)
     assert rows == prepare.select(list(reversed(source)), {"prompt-0", "prompt-1"}, set(), 4, 7)
-    assert Counter((r["split"], r["prompt_key"]) for r in rows) == Counter({("dev", "prompt-0"): 2, ("dev", "prompt-1"): 2, ("test", "prompt-2"): 2, ("test", "prompt-3"): 2})
+    assert Counter((r["split"], r["prompt_key"]) for r in rows) == Counter(
+        {
+            ("dev", "prompt-0"): 2,
+            ("dev", "prompt-1"): 2,
+            ("test", "prompt-2"): 2,
+            ("test", "prompt-3"): 2,
+        }
+    )
     summary = prepare.write_corpus(tmp_path, rows, 7, "reference")
     records = list(map(json.loads, (tmp_path / "manifest.jsonl").read_text().splitlines()))
     assert len(records) == 8
@@ -32,12 +49,26 @@ def test_deterministic_prompt_isolation_balancing_and_provenance(tmp_path):
         assert groups.setdefault(r["group_id"], r["split"]) == r["split"]
         assert r["license"] == "CC-BY-4.0" and r["ell_status"] == "No"
         assert 6 <= r["grade_level"] <= 12 and "proxy" in r["native_language"]
-        assert prepare.REVISION in r["source_url"] and r["source_sha256"] == prepare.FILES[prepare.DATA_FILE]["sha256"]
+        assert (
+            prepare.REVISION in r["source_url"]
+            and r["source_sha256"] == prepare.FILES[prepare.DATA_FILE]["sha256"]
+        )
         assert r["training_overlap"] == "unknown"
         assert prepare.digest((tmp_path / r["file"]).read_bytes()) == r["text_sha256"]
 
 
-@pytest.mark.parametrize("field,value", [("ell_status", "Yes"), ("ell_status", ""), ("grade_level", ""), ("grade_level", "5"), ("grade_level", "13"), ("full_text", "Short"), ("full_text", "x" * 8001)])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("ell_status", "Yes"),
+        ("ell_status", ""),
+        ("grade_level", ""),
+        ("grade_level", "5"),
+        ("grade_level", "13"),
+        ("full_text", "Short"),
+        ("full_text", "x" * 8001),
+    ],
+)
 def test_ineligible_metadata_or_text_cannot_fill_quota(field, value):
     rows = essays()
     for r in rows:
