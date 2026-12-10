@@ -3,7 +3,7 @@ pydantic>=2.7.0,<3
 uvicorn>=0.32.0
 python-multipart>=0.0.12
 python-docx>=1.2.0
-pypdf>=5.1.0
+pypdf>=7.3.0
 huggingface-hub==2.4.0
 transformers==5.23.0
 tokenizers==0.23.3
